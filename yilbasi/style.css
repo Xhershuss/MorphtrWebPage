@@ -1868,12 +1868,33 @@ body {
 .active-group-info {
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 6px;
+  flex: 1;
+  min-width: 220px;
 }
 
-.active-group-info strong {
-  font-size: 1rem;
+.code-edit-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.code-edit-row input {
+  flex: 1;
+  min-width: 140px;
+  min-height: 42px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border-subtle);
+  background: var(--surface-input);
   color: var(--ink-ivory);
+  font-size: 0.88rem;
+}
+
+.code-edit-row input:focus {
+  outline: none;
+  border-color: var(--accent);
 }
 
 .new-group-row {

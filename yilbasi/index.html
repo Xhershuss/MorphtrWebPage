@@ -28,11 +28,11 @@
   <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;600;700&family=Fraunces:ital,opsz,wght@0,9..144,400..600;1,9..144,400..600&family=JetBrains+Mono:wght@400;500;600&family=Outfit:wght@300;400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@phosphor-icons/web@2.1.1/src/regular/style.css">
 
-  <link rel="stylesheet" href="/yilbasi/style.css?v=9">
+  <link rel="stylesheet" href="/yilbasi/style.css?v=10">
   <script defer src="https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/gsap.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.3/dist/confetti.browser.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.14/dist/face-api.js"></script>
-  <script defer src="/yilbasi/app.js?v=9"></script>
+  <script defer src="/yilbasi/app.js?v=10"></script>
 </head>
 <body>
   <div class="page-decor" aria-hidden="true">
@@ -522,8 +522,11 @@
         <section id="tab-groups" class="god-tab-panel hidden">
           <div class="active-group-banner">
             <div class="active-group-info">
-              <span class="muted-sm">Aktif Grup Kodu</span>
-              <strong id="adminActiveGroupCode" class="mono-num">—</strong>
+              <span class="muted-sm">Aktif Grup Kodu (URL: ?g=...)</span>
+              <div class="code-edit-row">
+                <input id="editGroupCodeInput" type="text" maxlength="32" class="mono-num" placeholder="grup-kodu" aria-label="Grup URL kodu">
+                <button type="button" id="renameGroupCodeBtn" class="btn-outline">Kodu Güncelle</button>
+              </div>
             </div>
             <div class="active-group-actions">
               <button type="button" id="copyInviteLinkBtn" class="btn-brass-sm">

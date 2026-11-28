@@ -2691,7 +2691,8 @@
   }
 
   function renderGroupsTab() {
-    $('adminActiveGroupCode').textContent = activeGroupId;
+    const codeInput = $('editGroupCodeInput');
+    if (codeInput) codeInput.value = activeGroupId;
     const syncInput = $('cfgSyncUrl');
     if (syncInput) syncInput.value = CloudSync.getBaseUrl();
     const syncStatus = $('cloudSyncStatus');
@@ -3198,6 +3199,52 @@
       } catch {
         showToast('Panoya kopyalama başarısız oldu.', 'error');
       }
+    });
+
+    $('renameGroupCodeBtn').addEventListener('click', async () => {
+      const raw = $('editGroupCodeInput').value;
+      const newId = sanitizeGroupId(raw);
+      if (!newId) {
+        showToast('Geçerli bir grup kodu gir (harf/rakam/tire).', 'error');
+        return;
+      }
+      if (newId === activeGroupId) {
+        setBrowserGroupParam(newId);
+        showToast(`URL kodu zaten "?g=${newId}".`, 'info');
+        return;
+      }
+      if (groupRegistry.groups[newId]) {
+        showToast('Bu kodla zaten başka bir grubun var.', 'error');
+        return;
+      }
+
+      const oldId = activeGroupId;
+      const btn = $('renameGroupCodeBtn');
+      btn.disabled = true;
+
+      delete groupRegistry.groups[oldId];
+      activeGroupId = newId;
+      groupRegistry.activeGroupId = newId;
+      persistLocalSnapshot();
+      setBrowserGroupParam(newId);
+
+      if (CloudSync.isEnabled()) {
+        await CloudSync.pushConfig(newId);
+        for (const p of state.participants) {
+          if (hasSubmittedIdeas(p)) {
+            await CloudSync.pushSubmission(p.id, p.ideas);
+          }
+        }
+        if (state.draw) {
+          await CloudSync.pushDraw(state.draw);
+        }
+        await CloudSync.resetAll(oldId);
+      }
+
+      btn.disabled = false;
+      renderGodMode();
+      renderGroupPill();
+      showToast(`URL kodu "?g=${newId}" olarak güncellendi.`, 'success');
     });
 
     $('createGroupBtn').addEventListener('click', async () => {
