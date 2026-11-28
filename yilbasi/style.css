@@ -850,10 +850,8 @@ body {
 /* Frame State 1: Sealed Keepsake */
 .stage-sealed {
   padding: 36px 28px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
+  display: grid;
+  place-items: center;
   text-align: center;
   background:
     radial-gradient(circle at 50% 42%, var(--bg-glow-2), transparent 64%),
@@ -2668,7 +2666,7 @@ body {
 }
 
 :root[data-theme="orman"] .stage-sealed {
-  padding-top: 54px;
+  padding: 58px 28px 34px;
 }
 
 :root[data-theme="orman"] .editorial-grid {

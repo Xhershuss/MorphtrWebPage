@@ -1968,8 +1968,6 @@
     } else {
       chips.classList.add('hidden');
     }
-
-    $('draftPill').classList.toggle('hidden', !isLocalDraft);
   }
 
   function syncGodReopenButton() {
@@ -2048,7 +2046,6 @@
     persistLocalSnapshot();
     const adminOpen = !$('godModeModal').classList.contains('hidden');
     if (adminOpen) {
-      $('draftPill').classList.toggle('hidden', !isLocalDraft);
       renderGroupPill();
     } else {
       refreshMainView();
