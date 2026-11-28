@@ -10,6 +10,7 @@
   "settings": {
     "threshold": 0.52,
     "theme": "orman",
+    "mode": "pool",
     "syncUrl": "https://yilbasi-524d9-default-rtdb.europe-west1.firebasedatabase.app/"
   },
   "participants": [],

@@ -28,11 +28,11 @@
   <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;600;700&family=Fraunces:ital,opsz,wght@0,9..144,400..600;1,9..144,400..600&family=JetBrains+Mono:wght@400;500;600&family=Outfit:wght@300;400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@phosphor-icons/web@2.1.1/src/regular/style.css">
 
-  <link rel="stylesheet" href="/yilbasi/style.css?v=10">
+  <link rel="stylesheet" href="/yilbasi/style.css?v=13">
   <script defer src="https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/gsap.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.3/dist/confetti.browser.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.14/dist/face-api.js"></script>
-  <script defer src="/yilbasi/app.js?v=10"></script>
+  <script defer src="/yilbasi/app.js?v=13"></script>
 </head>
 <body>
   <div class="page-decor" aria-hidden="true">
@@ -49,13 +49,11 @@
     <!-- Top Utility Bar with Dynamic Island -->
     <header class="topbar">
       <div class="topbar-left">
-        <button type="button" id="godReopenBtn" class="god-reopen-btn hidden" title="Admin panelini aç">
+        <button type="button" id="godReopenBtn" class="icon-btn icon-btn-accent hidden" aria-label="Admin panelini aç" title="Admin Panel">
           <i class="ph ph-sliders-horizontal" aria-hidden="true"></i>
-          <span>Admin Panel</span>
         </button>
-        <button type="button" id="groupSwitcherBtn" class="group-pill-btn" title="Gruplarım ve grup değiştir">
+        <button type="button" id="groupSwitcherBtn" class="icon-btn" aria-label="Gruplarım ve grup değiştir" title="Gruplarım">
           <i class="ph ph-users-three" aria-hidden="true"></i>
-          <span id="activeGroupPillText">Grup</span>
         </button>
       </div>
 
@@ -86,6 +84,7 @@
           <h1 id="heroTitle" class="hero-title">Yılbaşı Çekilişi</h1>
           <p id="heroSubtitle" class="hero-subtitle">Yüzünü kameraya göster, hediye alacağın kişiyi gizlice öğren.</p>
           <div id="heroMetaChips" class="meta-line hidden"></div>
+          <div id="heroPoolPill" class="hero-pool-pill hidden"></div>
         </div>
 
         <!-- Dynamic Action Area -->
@@ -105,11 +104,8 @@
             <button type="button" id="startScanBtn" class="btn-primary-concept magnetic">
               <span class="btn-sheen" aria-hidden="true"></span>
               <i class="ph ph-camera" aria-hidden="true"></i>
-              <span>Kamerayı aç</span>
+              <span id="startScanLabel">Kamerayı aç</span>
             </button>
-            <div class="ready-meta">
-              <span id="readyParticipantCount">0 katılımcı hazır</span>
-            </div>
           </div>
 
           <!-- State 3: Scanning -->
@@ -171,7 +167,7 @@
               <button type="button" id="refreshPoolBtn" class="btn-primary-concept magnetic">
                 <span class="btn-sheen" aria-hidden="true"></span>
                 <i class="ph ph-arrows-clockwise" aria-hidden="true"></i>
-                <span>Kura durumunu kontrol et</span>
+                <span id="refreshPoolLabel">Kura durumunu kontrol et</span>
               </button>
               <button type="button" id="exitWaitingBtn" class="btn-outline">
                 <i class="ph ph-sign-out" aria-hidden="true"></i>
@@ -423,6 +419,23 @@
 
         <!-- Tab 2: Ayarlar ve Kura (Sade ve Adil) -->
         <section id="tab-draw" class="god-tab-panel hidden">
+          <div class="god-section" style="margin-top: 0; padding-top: 0; border-top: none; margin-bottom: 18px;">
+            <div class="section-head">
+              <h3>Çekiliş Modu</h3>
+              <span class="muted-sm">Ortak havuz veya klasik gizli kura</span>
+            </div>
+            <div class="mode-grid" role="radiogroup" aria-label="Çekiliş Modu">
+              <button type="button" class="mode-option" data-mode-choice="pool">
+                <strong>Ortak Hediye Havuzu</strong>
+                <small>Herkes yüz okutup 3 hediye fikri atar; kura sonrası havuzdan rastgele hediye çıkar.</small>
+              </button>
+              <button type="button" class="mode-option" data-mode-choice="classic">
+                <strong>Klasik Kura (Havuzsuz)</strong>
+                <small>Fikir toplama aşaması olmadan doğrudan kime hediye alınacağı kazı-kazan ile öğrenilir.</small>
+              </button>
+            </div>
+          </div>
+
           <div class="settings-grid settings-compact">
             <div class="field-group">
               <label for="cfgTitle">Grup / Etkinlik adı</label>

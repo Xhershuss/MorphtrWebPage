@@ -28,6 +28,7 @@
     settings: {
       threshold: 0.52,
       theme: 'orman',
+      mode: 'pool',
       syncUrl: ''
     },
     participants: [],
@@ -850,6 +851,7 @@
           if (cfg.settings && typeof cfg.settings === 'object') {
             if (cfg.settings.threshold !== undefined) state.settings.threshold = Number(cfg.settings.threshold) || 0.52;
             if (cfg.settings.theme) state.settings.theme = cfg.settings.theme;
+            if (cfg.settings.mode === 'classic' || cfg.settings.mode === 'pool') state.settings.mode = cfg.settings.mode;
             changed = true;
           }
           if (Array.isArray(cfg.exclusions)) {
@@ -925,7 +927,8 @@
           event: { ...state.event },
           settings: {
             threshold: Number(state.settings?.threshold || 0.52),
-            theme: getActiveThemeId()
+            theme: getActiveThemeId(),
+            mode: getDrawMode()
           },
           exclusions: Array.isArray(state.exclusions) ? state.exclusions : [],
           participants: state.participants.map((p) => ({
@@ -1035,6 +1038,10 @@
     };
   })();
 
+  function getDrawMode() {
+    return state.settings?.mode === 'classic' ? 'classic' : 'pool';
+  }
+
   function getAppPhase() {
     const pairings = decodeDraw(state.draw);
     const enrolledCount = state.participants.filter((p) => p.descriptors?.length > 0).length;
@@ -1044,7 +1051,7 @@
       state.participants.every((p) => Boolean(getPairingEntry(pairings, p.id))) &&
       enrolledCount >= 2;
     if (isDrawValid) return 'draw-ready';
-    if (state.participants.length >= 2 && enrolledCount >= 2) return 'collect-ideas';
+    if (getDrawMode() === 'pool' && state.participants.length >= 2 && enrolledCount >= 2) return 'collect-ideas';
     return 'setup';
   }
 
@@ -1644,6 +1651,13 @@
     ['view-setup-empty', 'view-ready', 'view-scanner', 'view-reveal', 'view-ideas', 'view-waiting'].forEach((id) => {
       $(id).classList.toggle('hidden', id !== activeId);
     });
+    const hideHeroSub = activeId === 'view-ideas' || activeId === 'view-waiting' || activeId === 'view-reveal';
+    $('heroSubtitle')?.classList.toggle('hidden', hideHeroSub);
+    const poolPill = $('heroPoolPill');
+    if (poolPill) {
+      const hasPoolText = Boolean(poolPill.textContent && poolPill.textContent.trim());
+      poolPill.classList.toggle('hidden', activeId !== 'view-ready' || !hasPoolText);
+    }
     if (window.gsap && el && wasHidden) {
       gsap.fromTo(el, { opacity: 0, y: 8 }, { opacity: 1, y: 0, duration: 0.28, ease: 'power2.out', overwrite: true });
     }
@@ -1967,6 +1981,12 @@
       return;
     }
 
+    if (getDrawMode() === 'classic') {
+      showToast('Kura henüz çekilmedi, ev sahibi bekleniyor.', 'info');
+      refreshMainView();
+      return;
+    }
+
     if (hasSubmittedIdeas(freshGiver)) {
       openWaitingPoolForGiver(freshGiver);
     } else {
@@ -1995,6 +2015,10 @@
   function updatePoolCountNote() {
     const el = $('poolCountNote');
     if (!el) return;
+    if (getDrawMode() === 'classic') {
+      el.textContent = 'Klasik mod: Hediye havuzu olmadan doğrudan kime hediye alınacağı çekilir.';
+      return;
+    }
     const submittedCount = state.participants.filter((p) => hasSubmittedIdeas(p)).length;
     const ideaCount = getSharedGiftPool().length;
     if (ideaCount > 0) {
@@ -2102,10 +2126,12 @@
   }
 
   function renderGroupPill() {
-    const label = $('activeGroupPillText');
-    if (!label) return;
+    const btn = $('groupSwitcherBtn');
+    if (!btn) return;
     const grp = groupRegistry.groups[activeGroupId];
-    label.textContent = state.event?.title?.trim() || grp?.name || activeGroupId;
+    const name = state.event?.title?.trim() || grp?.name || activeGroupId;
+    btn.title = `Grup: ${name}`;
+    btn.setAttribute('aria-label', `Gruplarım (${name})`);
   }
 
   function refreshMainView() {
@@ -2118,24 +2144,28 @@
     const phase = getAppPhase();
     const enrolledCount = state.participants.filter((p) => p.descriptors?.length > 0).length;
     const submittedCount = state.participants.filter((p) => hasSubmittedIdeas(p)).length;
-    const scanLabelEl = $('startScanBtn').querySelector('span:last-child');
+    const scanLabelEl = $('startScanLabel');
+    const poolPill = $('heroPoolPill');
 
     activeParticipantId = null;
     switchFrameLayer('stageSealed');
 
     if (phase === 'draw-ready') {
       if (scanLabelEl) scanLabelEl.textContent = 'Kamerayı aç';
-      $('readyParticipantCount').textContent = `${state.participants.length} katılımcı hazır • Kura çekildi`;
+      if (poolPill) poolPill.textContent = `${state.participants.length} katılımcı hazır • Kura çekildi`;
       switchActionState('view-ready');
     } else if (phase === 'collect-ideas') {
       if (scanLabelEl) scanLabelEl.textContent = 'Yüzünü okut ve katıl';
-      $('readyParticipantCount').textContent = `Hediye havuzu: ${submittedCount} / ${state.participants.length} kişi fikir gönderdi`;
+      if (poolPill) poolPill.textContent = `Hediye havuzu: ${submittedCount} / ${state.participants.length} kişi fikir gönderdi`;
       switchActionState('view-ready');
     } else {
+      if (poolPill) poolPill.textContent = '';
       if (state.participants.length < 2) {
         $('emptyStatusDetail').textContent = 'Ev sahibi henüz katılımcı listesini eklemedi. Bir grup kodun varsa katılabilirsin.';
-      } else {
+      } else if (enrolledCount < 2) {
         $('emptyStatusDetail').textContent = 'Katılımcıların yüz imzaları hazırlanıyor.';
+      } else {
+        $('emptyStatusDetail').textContent = 'Katılımcılar hazır, ev sahibinin gizli kurayı çekmesi bekleniyor.';
       }
       switchActionState('view-setup-empty');
     }
@@ -2356,6 +2386,7 @@
     s.event = { ...s.event, ...(raw.event || {}) };
     s.settings = { ...s.settings, ...(raw.settings || {}) };
     s.settings.syncUrl = sanitizeSyncUrl(s.settings.syncUrl);
+    s.settings.mode = s.settings.mode === 'classic' ? 'classic' : 'pool';
     s.participants = Array.isArray(raw.participants)
       ? raw.participants.map((p) => {
           const rawIdeas = Array.isArray(p.ideas) ? p.ideas : [];
@@ -2583,7 +2614,10 @@
       ideaPill.className = 'idea-status-pill' + (submitted ? ' submitted' : '');
       ideaPill.textContent = submitted ? 'Fikir gönderdi' : 'Fikir bekleniyor';
 
-      pillsWrap.append(vecPill, ideaPill);
+      pillsWrap.append(vecPill);
+      if (getDrawMode() === 'pool') {
+        pillsWrap.append(ideaPill);
+      }
 
       const actions = document.createElement('div');
       actions.className = 'p-actions';
@@ -2652,7 +2686,7 @@
 
       actions.append(uploadLabel, camBtn);
 
-      if (submitted) {
+      if (submitted && getDrawMode() === 'pool') {
         const resetIdeasBtn = document.createElement('button');
         resetIdeasBtn.type = 'button';
         resetIdeasBtn.className = 'btn-outline';
@@ -2805,6 +2839,11 @@
     $('cfgBudget').value = state.event.budget || '';
     $('cfgDate').value = state.event.date || '';
     applyTheme(getActiveThemeId());
+
+    const activeMode = getDrawMode();
+    document.querySelectorAll('.mode-option[data-mode-choice]').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.modeChoice === activeMode);
+    });
 
     const pairings = decodeDraw(state.draw);
     const badge = $('drawStatusBadge');
@@ -3124,6 +3163,26 @@
       });
     });
 
+    document.querySelectorAll('.mode-option[data-mode-choice]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const chosen = btn.dataset.modeChoice === 'classic' ? 'classic' : 'pool';
+        if (chosen === getDrawMode()) return;
+        if (state.draw && !window.confirm('Çekiliş modunu değiştirince mevcut kura sıfırlanır. Devam edilsin mi?')) {
+          return;
+        }
+        state.settings.mode = chosen;
+        if (state.draw) state.draw = null;
+        saveLocalDraft();
+        renderGodMode();
+        showToast(
+          chosen === 'classic'
+            ? 'Klasik kura modu seçildi (hediye havuzu olmadan).'
+            : 'Ortak hediye havuzu modu seçildi.',
+          'info'
+        );
+      });
+    });
+
     // Tactile click ripple on primary & outline buttons
     document.addEventListener('pointerdown', (e) => {
       const btn = e.target.closest('.btn-primary-concept, .btn-outline');
@@ -3133,7 +3192,7 @@
       rip.className = 'btn-ripple';
       rip.style.left = `${e.clientX - r.left}px`;
       rip.style.top = `${e.clientY - r.top}px`;
-      btn.appendChild(rip);
+      btn.prepend(rip);
       setTimeout(() => rip.remove(), 580);
     });
 
@@ -3158,7 +3217,7 @@
     $('exitWaitingBtn').addEventListener('click', refreshMainView);
     $('refreshPoolBtn').addEventListener('click', async () => {
       const btn = $('refreshPoolBtn');
-      const labelSpan = btn.querySelector('span:last-child');
+      const labelSpan = $('refreshPoolLabel');
       btn.disabled = true;
       if (labelSpan) labelSpan.textContent = 'Kontrol ediliyor...';
 
@@ -3395,13 +3454,14 @@
           return;
         }
         const receiverMap = generateDerangement(state.participants, state.exclusions);
-        const sharedPool = shuffleArray(getSharedGiftPool());
+        const usePool = getDrawMode() === 'pool';
+        const sharedPool = usePool ? shuffleArray(getSharedGiftPool()) : [];
         const giversShuffled = shuffleArray(state.participants);
         const pairings = {};
         giversShuffled.forEach((giver, idx) => {
           pairings[giver.id] = {
             receiverId: receiverMap[giver.id],
-            gift: sharedPool[idx] || ''
+            gift: usePool ? (sharedPool[idx] || '') : ''
           };
         });
         state.draw = encodeDraw(pairings);
