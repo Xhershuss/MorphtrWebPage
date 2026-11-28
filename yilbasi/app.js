@@ -73,6 +73,8 @@
   let scanTimer = null;
   let scannerActive = false;
   let consecutiveMatches = { id: null, count: 0 };
+  let livenessState = { participant: null, baselineEar: 0, minEar: 1, closedSeen: false, verifyAttempts: 0, startedAt: 0, lastSeenAt: 0 };
+  let lastCloudPullAt = 0;
   let revealTimeline = null;
   let envelopeTimeline = null;
   let activeParticipantId = null;
@@ -905,6 +907,7 @@
         if (changed) {
           persistLocalSnapshot();
         }
+        lastCloudPullAt = Date.now();
         return { ok: true, remote, changed };
       } catch (err) {
         console.warn('CloudSync pull failed:', err);
@@ -1354,80 +1357,198 @@
       });
     }
 
+    function ptDist(a, b) {
+      return Math.hypot(a.x - b.x, a.y - b.y);
+    }
+
+    function eyeAspectRatio(eye) {
+      if (!eye || eye.length < 6) return 0;
+      const v1 = ptDist(eye[1], eye[5]);
+      const v2 = ptDist(eye[2], eye[4]);
+      const h = ptDist(eye[0], eye[3]);
+      return h > 0 ? (v1 + v2) / (2 * h) : 0;
+    }
+
+    function computeAverageEar(landmarks) {
+      if (!landmarks) return 0;
+      const left = eyeAspectRatio(landmarks.getLeftEye());
+      const right = eyeAspectRatio(landmarks.getRightEye());
+      if (left > 0 && right > 0) return (left + right) / 2;
+      return left || right || 0;
+    }
+
+    function resetLiveness() {
+      livenessState = { participant: null, baselineEar: 0, minEar: 1, closedSeen: false, verifyAttempts: 0, startedAt: 0, lastSeenAt: 0 };
+    }
+
     async function runScanCycle() {
       if (!scannerActive || !activeStream) return;
       const video = $('webcam');
       const overlay = $('overlayCanvas');
-      let nextDelay = 220;
+      let nextDelay = 80;
 
       if (video && video.readyState >= 2) {
         try {
-          const presence = await faceapi.detectSingleFace(
-            video,
-            new faceapi.TinyFaceDetectorOptions({ inputSize: 224, scoreThreshold: 0.45 })
-          );
+          if (livenessState.participant) {
+            const now = Date.now();
+            if (now - livenessState.startedAt > 12000) {
+              resetLiveness();
+              consecutiveMatches = { id: null, count: 0 };
+              updateLockRing(0);
+              $('scanStatusPill').classList.remove('locked');
+              $('scanStatusText').textContent = 'Göz kırpma zaman aşımı — yüzünü tekrar hizala.';
+              setIslandStatus('Kamera aktif / Yüz aranıyor', 'info', true);
+            } else {
+              const lmDet = await faceapi
+                .detectSingleFace(video, new faceapi.TinyFaceDetectorOptions({ inputSize: 224, scoreThreshold: 0.35 }))
+                .withFaceLandmarks(true);
+
+              if (!scannerActive) return;
+
+              if (!lmDet) {
+                if (now - livenessState.lastSeenAt > 1800) {
+                  resetLiveness();
+                  consecutiveMatches = { id: null, count: 0 };
+                  updateLockRing(0);
+                  $('scanStatusPill').classList.remove('locked');
+                  $('scanStatusText').textContent = 'Yüz kayboldu, tekrar ortala.';
+                }
+                nextDelay = 20;
+              } else {
+                livenessState.lastSeenAt = now;
+                drawOpticalReticle(overlay, video, lmDet, true);
+                const ear = computeAverageEar(lmDet.landmarks);
+
+                if (ear > 0) {
+                  if (!livenessState.closedSeen) {
+                    livenessState.baselineEar = Math.max(livenessState.baselineEar * 0.994, ear);
+                    const dropRatio = livenessState.baselineEar > 0 ? ear / livenessState.baselineEar : 1;
+                    const absDrop = livenessState.baselineEar - ear;
+                    if (dropRatio <= 0.88 || absDrop >= 0.022) {
+                      livenessState.closedSeen = true;
+                      livenessState.minEar = ear;
+                      updateLockRing(0.84);
+                      SoundEngine.tick();
+                      $('scanStatusText').textContent = 'Göz kırpma algılandı — doğrulanıyor...';
+                    }
+                  } else {
+                    livenessState.minEar = Math.min(livenessState.minEar, ear);
+                    const reopenFloor = Math.max(livenessState.minEar + 0.014, livenessState.baselineEar * 0.9);
+                    if (ear >= reopenFloor || livenessState.verifyAttempts > 0) {
+                      const verifyDet = await faceapi
+                        .detectSingleFace(video, new faceapi.TinyFaceDetectorOptions({ inputSize: 224, scoreThreshold: 0.4 }))
+                        .withFaceLandmarks(true)
+                        .withFaceDescriptor();
+                      if (!scannerActive) return;
+                      const threshold = Number(state.settings?.threshold || 0.52);
+                      const verifyMatch = verifyDet ? findBestMatch(verifyDet.descriptor) : null;
+                      updateDebugHud(verifyMatch?.all || [], threshold);
+
+                      if (
+                        verifyMatch?.best &&
+                        verifyMatch.best.participant.id === livenessState.participant.id &&
+                        verifyMatch.best.distance <= threshold + 0.02
+                      ) {
+                        updateLockRing(1);
+                        const confirmed = verifyMatch.best.participant;
+                        resetLiveness();
+                        completeRecognition(confirmed);
+                        return;
+                      }
+
+                      livenessState.verifyAttempts += 1;
+                      if (livenessState.verifyAttempts >= 5) {
+                        resetLiveness();
+                        consecutiveMatches = { id: null, count: 0 };
+                        updateLockRing(0.14);
+                        $('scanStatusPill').classList.remove('locked');
+                        $('scanStatusText').textContent = 'Yüz eşleşmesi doğrulanamadı, tekrar dene.';
+                        nextDelay = 140;
+                        if (scannerActive) scanTimer = setTimeout(runScanCycle, nextDelay);
+                        return;
+                      }
+                    }
+                  }
+                }
+                nextDelay = 8;
+              }
+            }
+
+            if (scannerActive) {
+              scanTimer = setTimeout(runScanCycle, nextDelay);
+            }
+            return;
+          }
+
+          // Single-pass face detection + descriptor (cuts per-frame inference latency in half)
+          const detection = await faceapi
+            .detectSingleFace(video, new faceapi.TinyFaceDetectorOptions({ inputSize: 224, scoreThreshold: 0.42 }))
+            .withFaceLandmarks(true)
+            .withFaceDescriptor();
 
           if (!scannerActive) return;
 
-          if (!presence) {
+          if (!detection) {
             drawOpticalReticle(overlay, video, null, false);
             consecutiveMatches = { id: null, count: 0 };
             updateLockRing(0);
             $('scanStatusPill').classList.remove('locked');
             $('scanStatusText').textContent = 'Yüzünü çerçevenin ortasına hizala...';
             updateDebugHud([], Number(state.settings?.threshold || 0.52));
-            nextDelay = 220;
+            nextDelay = 90;
           } else {
-            const detection = await faceapi
-              .detectSingleFace(video, new faceapi.TinyFaceDetectorOptions({ inputSize: 224, scoreThreshold: 0.45 }))
-              .withFaceLandmarks(true)
-              .withFaceDescriptor();
+            const threshold = Number(state.settings?.threshold || 0.52);
+            const match = findBestMatch(detection.descriptor);
+            updateDebugHud(match.all, threshold);
 
-            if (!scannerActive) return;
+            const best = match.best;
+            const second = match.second;
+            const marginOk = !second || (second.distance - best.distance >= 0.03) || best.distance <= threshold - 0.05;
 
-            if (!detection) {
-              drawOpticalReticle(overlay, video, null, false);
-              nextDelay = 240;
-            } else {
-              const threshold = Number(state.settings?.threshold || 0.52);
-              const match = findBestMatch(detection.descriptor);
-              updateDebugHud(match.all, threshold);
+            if (best && best.distance <= threshold && marginOk) {
+              if (consecutiveMatches.id === best.participant.id) {
+                consecutiveMatches.count += 1;
+              } else {
+                consecutiveMatches = { id: best.participant.id, count: 1 };
+              }
+              const confidentFirstHit = best.distance <= threshold - 0.025 && marginOk;
+              const pct = (confidentFirstHit || consecutiveMatches.count >= 2) ? 0.62 : 0.35;
+              updateLockRing(pct);
+              drawOpticalReticle(overlay, video, detection, true);
+              SoundEngine.tick();
+              $('scanStatusPill').classList.add('locked');
 
-              const best = match.best;
-              const second = match.second;
-              const marginOk = !second || (second.distance - best.distance >= 0.03) || best.distance <= threshold - 0.05;
-
-              if (best && best.distance <= threshold && marginOk) {
-                if (consecutiveMatches.id === best.participant.id) {
-                  consecutiveMatches.count += 1;
-                } else {
-                  consecutiveMatches = { id: best.participant.id, count: 1 };
-                }
-                const pct = consecutiveMatches.count / 2;
-                updateLockRing(pct);
-                drawOpticalReticle(overlay, video, detection, true);
-                SoundEngine.tick();
-                $('scanStatusPill').classList.add('locked');
+              if (confidentFirstHit || consecutiveMatches.count >= 2) {
+                const ear = computeAverageEar(detection.landmarks);
+                livenessState = {
+                  participant: best.participant,
+                  baselineEar: ear > 0 ? ear : 0.27,
+                  minEar: 1,
+                  closedSeen: false,
+                  verifyAttempts: 0,
+                  startedAt: Date.now(),
+                  lastSeenAt: Date.now()
+                };
+                $('scanStatusText').textContent = `${best.participant.name} bulundu — açmak için göz kırp`;
+                setIslandStatus(`${best.participant.name} • Göz kırp`, 'info', true);
+                nextDelay = 8;
+              } else {
                 $('scanStatusText').textContent = `Doğrulanıyor: ${best.participant.name}`;
                 setIslandStatus(`Eşleşme: ${best.participant.name}`, 'success', true);
-
-                if (consecutiveMatches.count >= 2) {
-                  completeRecognition(best.participant);
-                  return;
-                }
-              } else {
-                consecutiveMatches = { id: null, count: 0 };
-                updateLockRing(0.14);
-                drawOpticalReticle(overlay, video, detection, false);
-                $('scanStatusPill').classList.remove('locked');
-                $('scanStatusText').textContent = 'Kayıtlı bir yüzle eşleşmedi, ışığı kontrol et.';
+                nextDelay = 35;
               }
-              nextDelay = 380;
+            } else {
+              consecutiveMatches = { id: null, count: 0 };
+              updateLockRing(0.14);
+              drawOpticalReticle(overlay, video, detection, false);
+              $('scanStatusPill').classList.remove('locked');
+              $('scanStatusText').textContent = 'Kayıtlı bir yüzle eşleşmedi, ışığı kontrol et.';
+              nextDelay = 120;
             }
           }
         } catch (err) {
           console.warn('Scan cycle error:', err);
-          nextDelay = 380;
+          nextDelay = 160;
         }
       }
 
@@ -1450,22 +1571,28 @@
       $('scannerSkeleton').classList.remove('hidden');
       updateLockRing(0);
       consecutiveMatches = { id: null, count: 0 };
+      resetLiveness();
       $('scanStatusPill').classList.remove('locked');
-      $('scanStatusText').textContent = 'Modeller hazırlanıyor...';
-      setIslandStatus('Biyometrik tarama hazırlanıyor...', 'info', true);
+      $('scanStatusText').textContent = modelsLoaded ? 'Kamera açılıyor...' : 'Modeller ve kamera hazırlanıyor...';
+      setIslandStatus(modelsLoaded ? 'Kamera açılıyor...' : 'Modeller ve kamera hazırlanıyor...', 'info', true);
       updateDebugHud([], Number(state.settings?.threshold || 0.52));
 
       try {
-        await loadModels((msg) => {
-          $('scanStatusText').textContent = msg;
-          setIslandStatus(msg, 'info', true);
-        });
+        if (CloudSync.isEnabled()) {
+          CloudSync.pull(activeGroupId).catch(() => {});
+        }
+        const [, stream] = await Promise.all([
+          loadModels((msg) => {
+            $('scanStatusText').textContent = msg;
+            setIslandStatus(msg, 'info', true);
+          }),
+          navigator.mediaDevices.getUserMedia({
+            video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } },
+            audio: false
+          })
+        ]);
 
-        $('scanStatusText').textContent = 'Kamera açılıyor...';
-        activeStream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } },
-          audio: false
-        });
+        activeStream = stream;
         const video = $('webcam');
         video.srcObject = activeStream;
         await video.play();
@@ -1474,7 +1601,7 @@
         $('scanStatusText').textContent = 'Yüz aranıyor...';
         setIslandStatus('Kamera aktif / Yüz aranıyor', 'info', true);
         scannerActive = true;
-        scanTimer = setTimeout(runScanCycle, 180);
+        scanTimer = setTimeout(runScanCycle, 20);
       } catch (err) {
         stopScanner();
         refreshMainView();
@@ -1484,6 +1611,7 @@
 
     function stopScanner() {
       scannerActive = false;
+      resetLiveness();
       if (scanTimer) {
         clearTimeout(scanTimer);
         scanTimer = null;
@@ -1827,7 +1955,7 @@
     if (navigator.vibrate) navigator.vibrate([25, 35, 50]);
     SoundEngine.lockSuccess();
 
-    if (CloudSync.isEnabled()) {
+    if (CloudSync.isEnabled() && Date.now() - lastCloudPullAt > 12000) {
       setIslandStatus('Havuz durumu kontrol ediliyor...', 'info', true);
       await CloudSync.pull();
     }
@@ -2001,7 +2129,7 @@
       switchActionState('view-ready');
     } else if (phase === 'collect-ideas') {
       if (scanLabelEl) scanLabelEl.textContent = 'Yüzünü okut ve katıl';
-      $('readyParticipantCount').textContent = `Hediye havuzu: ${submittedCount} / ${state.participants.length} kişi fikir gönderdi (${enrolledCount} yüz imzası)`;
+      $('readyParticipantCount').textContent = `Hediye havuzu: ${submittedCount} / ${state.participants.length} kişi fikir gönderdi`;
       switchActionState('view-ready');
     } else {
       if (state.participants.length < 2) {
@@ -2214,6 +2342,11 @@
 
     refreshMainView();
     playEntranceChoreography();
+    setTimeout(() => {
+      if (getAppPhase() !== 'setup') {
+        FaceEngine.loadModels().catch(() => {});
+      }
+    }, 650);
   }
 
   function normalizeState(raw) {
@@ -2318,6 +2451,11 @@
     $('godModeModal').classList.add('hidden');
     refreshMainView();
     playEntranceChoreography();
+    setTimeout(() => {
+      if (getAppPhase() !== 'setup') {
+        FaceEngine.loadModels().catch(() => {});
+      }
+    }, 650);
   }
 
   function lockGodMode() {
