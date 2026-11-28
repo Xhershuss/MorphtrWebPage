@@ -118,6 +118,7 @@
 
   function getGroupInviteUrl(groupId = activeGroupId) {
     const url = new URL(window.location.href);
+    url.pathname = '/yilbasi/';
     url.search = '';
     url.hash = '';
     url.searchParams.set('g', groupId);
@@ -2130,12 +2131,13 @@
 
     let remoteData = null;
     try {
-      const res = await fetch(`./data.json?t=${Date.now()}`, { cache: 'no-store' });
+      const dataUrl = window.location.protocol === 'file:' ? './data.json' : `/yilbasi/data.json?t=${Date.now()}`;
+      const res = await fetch(dataUrl, { cache: 'no-store' });
       if (res.ok) {
         remoteData = await res.json();
       }
     } catch (err) {
-      console.warn('Could not fetch ./data.json:', err);
+      console.warn('Could not fetch /yilbasi/data.json:', err);
     }
 
     if (remoteData?.settings?.syncUrl && !sharedSyncUrl) {
