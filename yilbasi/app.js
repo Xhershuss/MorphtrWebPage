@@ -14,6 +14,7 @@
     'b', 'a'
   ];
   const RING_CIRCUMFERENCE = 640.88;
+  const MAX_DESCRIPTORS_PER_PERSON = 10;
 
   const DEFAULT_STATE = {
     version: 1,
@@ -2435,7 +2436,13 @@
       const vecCount = p.descriptors?.length || 0;
       const vecPill = document.createElement('span');
       vecPill.className = 'vector-pill' + (vecCount === 0 ? ' empty' : '');
-      vecPill.textContent = vecCount > 0 ? `${vecCount} yüz imzası` : 'Yüz imzası yok';
+      if (vecCount === 0) {
+        vecPill.textContent = 'Yüz imzası yok';
+      } else if (vecCount < 3) {
+        vecPill.textContent = `${vecCount} imza (çalışır • 3-5 önerilir)`;
+      } else {
+        vecPill.textContent = `${vecCount} yüz imzası (optimal)`;
+      }
 
       const ideaPill = document.createElement('span');
       const submitted = hasSubmittedIdeas(p);
@@ -2458,6 +2465,13 @@
       fileInput.addEventListener('change', async (e) => {
         const files = Array.from(e.target.files || []);
         if (files.length === 0) return;
+        const remainingSlots = MAX_DESCRIPTORS_PER_PERSON - (p.descriptors?.length || 0);
+        if (remainingSlots <= 0) {
+          showToast(`Kişi başına en fazla ${MAX_DESCRIPTORS_PER_PERSON} yüz imzası eklenebilir.`, 'info');
+          e.target.value = '';
+          return;
+        }
+        const selectedFiles = files.slice(0, remainingSlots);
         uploadLabel.textContent = 'İşleniyor...';
         let added = 0;
         let failed = 0;
@@ -2465,7 +2479,7 @@
           await FaceEngine.loadModels((msg) => {
             vecPill.textContent = msg;
           });
-          for (const file of files) {
+          for (const file of selectedFiles) {
             try {
               const desc = await FaceEngine.extractDescriptorFromFile(file);
               if (desc) {
@@ -2485,7 +2499,10 @@
         saveLocalDraft();
         renderParticipantsTab();
         if (added > 0) {
-          showToast(`${p.name || 'Katılımcı'} için ${added} yüz imzası çıkarıldı.`, 'success');
+          showToast(`${p.name || 'Katılımcı'} için ${added} yüz imzası çıkarıldı (toplam ${p.descriptors.length}).`, 'success');
+        }
+        if (files.length > selectedFiles.length) {
+          showToast(`Kişi başına sınır ${MAX_DESCRIPTORS_PER_PERSON} olduğu için ${selectedFiles.length} fotoğraf işlendi.`, 'info');
         }
         if (failed > 0) {
           showToast(`${failed} fotoğrafta net yüz algılanamadı.`, 'error');
@@ -3312,6 +3329,11 @@
       const target = state.participants.find((p) => p.id === enrollTargetId);
       const vid = $('enrollVideo');
       if (!target || !vid || vid.readyState < 2) return;
+      if ((target.descriptors?.length || 0) >= MAX_DESCRIPTORS_PER_PERSON) {
+        showToast(`Kişi başına en fazla ${MAX_DESCRIPTORS_PER_PERSON} yüz imzası eklenebilir.`, 'info');
+        closeEnrollCam();
+        return;
+      }
       $('enrollStatusText').textContent = 'Yüz vektörü çıkarılıyor...';
       try {
         const desc = await FaceEngine.extractDescriptorFromVideo(vid);
