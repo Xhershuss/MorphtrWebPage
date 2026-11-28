@@ -1,0 +1,688 @@
+<!DOCTYPE html>
+<html lang="tr" data-theme="orman">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="theme-color" content="#071310">
+  <script>
+    try {
+      var raw = localStorage.getItem('morphtr_yilbasi_state_v1');
+      if (raw) {
+        var parsed = JSON.parse(raw);
+        var t = parsed && parsed.settings && parsed.settings.theme;
+        if (t === 'gece') {
+          delete document.documentElement.dataset.theme;
+        } else if (t === 'fildisi' || t === 'orman' || t === 'buzul') {
+          document.documentElement.dataset.theme = t;
+        }
+      }
+    } catch (e) {}
+  </script>
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <title>Yılbaşı Çekilişi</title>
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;600;700&family=Fraunces:ital,opsz,wght@0,9..144,400..600;1,9..144,400..600&family=JetBrains+Mono:wght@400;500;600&family=Outfit:wght@300;400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@phosphor-icons/web@2.1.1/src/regular/style.css">
+
+  <link rel="stylesheet" href="./style.css">
+  <script defer src="https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/gsap.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.3/dist/confetti.browser.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.14/dist/face-api.js"></script>
+  <script defer src="./app.js"></script>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Art Deco Stepped Brass Viewport Corners (Visible in 'orman') -->
+    <span class="viewport-corner vc-tl" aria-hidden="true"></span>
+    <span class="viewport-corner vc-tr" aria-hidden="true"></span>
+    <span class="viewport-corner vc-bl" aria-hidden="true"></span>
+    <span class="viewport-corner vc-br" aria-hidden="true"></span>
+    <!-- Top Utility Bar with Dynamic Island -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <button type="button" id="godReopenBtn" class="god-reopen-btn hidden" title="Admin panelini aç">
+          <i class="ph ph-sliders-horizontal" aria-hidden="true"></i>
+          <span>Admin Panel</span>
+        </button>
+        <button type="button" id="groupSwitcherBtn" class="group-pill-btn" title="Gruplarım ve grup değiştir">
+          <i class="ph ph-users-three" aria-hidden="true"></i>
+          <span id="activeGroupPillText">Grup</span>
+        </button>
+      </div>
+
+      <!-- Dynamic Island Status Pill -->
+      <div id="dynamicIsland" class="dynamic-island" role="status" aria-live="polite">
+        <span class="island-pulse" aria-hidden="true"></span>
+        <span id="islandLabel" class="island-label">2027</span>
+      </div>
+
+      <div class="topbar-actions">
+        <span id="draftPill" class="draft-pill hidden" title="Tarayıcıda yerel taslak mevcut">Yerel taslak</span>
+        <button type="button" id="soundToggle" class="icon-btn" aria-label="Sesi aç veya kapat" title="Ses efektleri">
+          <i id="soundOnIcon" class="ph ph-speaker-high" aria-hidden="true"></i>
+          <i id="soundOffIcon" class="ph ph-speaker-slash hidden" aria-hidden="true"></i>
+        </button>
+      </div>
+    </header>
+
+    <!-- Asymmetric Editorial Split (DESIGN_VARIANCE: 8) -->
+    <main class="editorial-grid">
+      <!-- Left Column: Typography, Context & Action -->
+      <section class="editorial-copy">
+        <div class="hero-block">
+          <div class="year-line">
+            <span class="marquee-rule" aria-hidden="true"><i class="marquee-node"></i></span>
+            <span id="heroYear">2027</span>
+            <span class="marquee-rule" aria-hidden="true"><i class="marquee-node"></i></span>
+          </div>
+          <h1 id="heroTitle" class="hero-title">Yılbaşı Çekilişi</h1>
+          <p id="heroSubtitle" class="hero-subtitle">Yüzünü kameraya göster, hediye alacağın kişiyi gizlice öğren.</p>
+          <div id="heroMetaChips" class="meta-line hidden"></div>
+        </div>
+
+        <!-- Dynamic Action Area -->
+        <div id="actionArea" class="action-area">
+          <!-- State 1: Empty / Waiting -->
+          <div id="view-setup-empty" class="action-state hidden" aria-live="polite">
+            <p class="state-lead">Çekiliş henüz hazırlanıyor.</p>
+            <p id="emptyStatusDetail" class="state-note">Ev sahibi katılımcıları tamamladığında buradan yüzünü okutup katılabileceksin.</p>
+            <button type="button" id="openGroupJoinBtn" class="btn-outline">
+              <i class="ph ph-key" aria-hidden="true"></i>
+              <span>Grup kodu gir / Değiştir</span>
+            </button>
+          </div>
+
+          <!-- State 2: Ready -->
+          <div id="view-ready" class="action-state hidden">
+            <button type="button" id="startScanBtn" class="btn-primary-concept magnetic">
+              <span class="btn-sheen" aria-hidden="true"></span>
+              <i class="ph ph-camera" aria-hidden="true"></i>
+              <span>Kamerayı aç</span>
+            </button>
+            <div class="ready-meta">
+              <span id="readyParticipantCount">0 katılımcı hazır</span>
+              <span class="privacy-line">
+                <i class="ph ph-lock-simple" aria-hidden="true"></i>
+                <span>Görüntün cihazından çıkmaz.</span>
+              </span>
+            </div>
+          </div>
+
+          <!-- State 3: Scanning -->
+          <div id="view-scanner" class="action-state hidden">
+            <div id="scanStatusPill" class="scan-status-pill">
+              <span class="status-dot" aria-hidden="true"></span>
+              <span id="scanStatusText">Modeller hazırlanıyor...</span>
+            </div>
+            <p class="state-note">Yüzünü çerçevenin ortasında sabit tut ve yüzüne ışık geldiğinden emin ol.</p>
+
+            <!-- God Mode Debug HUD -->
+            <div id="debugHud" class="debug-hud hidden">
+              <div class="debug-hud-head">
+                <span>Canlı Mesafe HUD</span>
+                <span id="debugThresholdReadout">Eşik: 0.52</span>
+              </div>
+              <div id="debugRows" class="debug-rows"></div>
+            </div>
+
+            <button type="button" id="cancelScanBtn" class="btn-outline">
+              <i class="ph ph-x" aria-hidden="true"></i>
+              <span>İptal</span>
+            </button>
+          </div>
+
+          <!-- State 4: Reveal -->
+          <div id="view-reveal" class="action-state hidden">
+            <p id="verifiedGreeting" class="verified-greeting">Hoş geldin</p>
+            <p id="revealPromptNote" class="state-note">Hediye alacağın kişiyi görmek için sağdaki kartı aç.</p>
+
+            <div id="revealActions" class="reveal-actions hidden">
+              <button type="button" id="hideExitBtn" class="btn-primary-concept magnetic">
+                <span class="btn-sheen" aria-hidden="true"></span>
+                <i class="ph ph-eye-slash" aria-hidden="true"></i>
+                <span>Gizle ve çık</span>
+              </button>
+              <p class="privacy-line">
+                <i class="ph ph-shield-check" aria-hidden="true"></i>
+                <span>Başkasının görmemesi için baktıktan sonra gizle.</span>
+              </p>
+            </div>
+          </div>
+
+          <!-- State 5: Phase 1 - Participant Idea Submission -->
+          <div id="view-ideas" class="action-state hidden" aria-live="polite">
+            <p id="ideasGreeting" class="verified-greeting">Hoş geldin</p>
+            <p class="state-note">Ortak hediye havuzuna 3 hediye fikri bırak. Kura çekildiğinde bu havuzdan herkese rastgele bir hediye çıkacak.</p>
+            <button type="button" id="cancelIdeasBtn" class="btn-outline">
+              <i class="ph ph-arrow-left" aria-hidden="true"></i>
+              <span>Vazgeç ve çık</span>
+            </button>
+          </div>
+
+          <!-- State 6: Phase 1 - Waiting for Draw -->
+          <div id="view-waiting" class="action-state hidden" aria-live="polite">
+            <p id="waitingGreeting" class="verified-greeting">Fikirlerin mühürlendi</p>
+            <p id="waitingDetail" class="state-note">Hediye kurası çekildiğinde yüzünü tekrar okutarak kime hangi hediyeyi alacağını kazıyıp öğrenebileceksin.</p>
+            <div class="waiting-actions">
+              <button type="button" id="refreshPoolBtn" class="btn-primary-concept magnetic">
+                <span class="btn-sheen" aria-hidden="true"></span>
+                <i class="ph ph-arrows-clockwise" aria-hidden="true"></i>
+                <span>Kura durumunu kontrol et</span>
+              </button>
+              <button type="button" id="exitWaitingBtn" class="btn-outline">
+                <i class="ph ph-sign-out" aria-hidden="true"></i>
+                <span>Ana ekrana dön</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Right Column: Single Memorable Portrait Focal Frame -->
+      <aside id="focalStage" class="focal-stage" aria-live="polite">
+        <!-- Art Deco Radiating Sunburst & Rotating Geometry (Visible in 'orman' theme) -->
+        <svg id="artDecoSunburst" class="art-deco-sunburst" viewBox="0 0 400 400" aria-hidden="true">
+          <g class="sunburst-outer" stroke="currentColor">
+            <g stroke-width="0.85" opacity="0.28">
+              <line x1="200" y1="0" x2="200" y2="400"/>
+              <line x1="0" y1="200" x2="400" y2="200"/>
+              <line x1="35" y1="35" x2="365" y2="365"/>
+              <line x1="365" y1="35" x2="35" y2="365"/>
+              <line x1="100" y1="10" x2="300" y2="390"/>
+              <line x1="300" y1="10" x2="100" y2="390"/>
+              <line x1="10" y1="100" x2="390" y2="300"/>
+              <line x1="390" y1="100" x2="10" y2="300"/>
+            </g>
+            <circle cx="200" cy="200" r="188" fill="none" stroke-width="0.8" stroke-dasharray="4 7" opacity="0.26"/>
+            <circle cx="200" cy="12" r="3.2" fill="currentColor" stroke="none" opacity="0.75"/>
+            <circle cx="37" cy="294" r="2.8" fill="currentColor" stroke="none" opacity="0.65"/>
+          </g>
+          <g class="sunburst-inner" stroke="currentColor" fill="none">
+            <circle cx="200" cy="200" r="158" stroke-width="1" opacity="0.28"/>
+            <polygon points="200,26 323,77 374,200 323,323 200,374 77,323 26,200 77,77" stroke-width="0.9" opacity="0.25"/>
+            <circle cx="200" cy="42" r="3" fill="currentColor" stroke="none" opacity="0.8"/>
+          </g>
+        </svg>
+
+        <div id="portraitFrame" class="portrait-frame">
+          <div class="holo-sheen" aria-hidden="true"></div>
+          <div id="revealFlash" class="reveal-flash" aria-hidden="true"></div>
+          <div class="frame-specular" aria-hidden="true"></div>
+          <div class="spotlight-border" aria-hidden="true"></div>
+          <div class="concept-border-outer" aria-hidden="true"></div>
+          <div class="concept-border-inner" aria-hidden="true"></div>
+
+          <!-- Frame State 1: Sealed Keepsake -->
+          <div id="stageSealed" class="frame-layer stage-sealed">
+            <div class="keepsake-top">
+              <span class="keepsake-year-small" id="keepsakeYear">2027</span>
+            </div>
+
+            <div class="keepsake-center">
+              <div class="emblem-stage-wrap">
+                <div class="emblem-pulse-ring" aria-hidden="true"></div>
+                <div class="emblem-pulse-ring delayed" aria-hidden="true"></div>
+                <span class="micro-glint mg-1" aria-hidden="true"></span>
+                <span class="micro-glint mg-2" aria-hidden="true"></span>
+                <span class="micro-glint mg-3" aria-hidden="true"></span>
+                <span class="micro-glint mg-4" aria-hidden="true"></span>
+                <div class="sealed-emblem" aria-hidden="true">
+                  <div class="sealed-emblem-rim"></div>
+                  <i class="ph ph-sparkle sealed-emblem-glyph"></i>
+                </div>
+              </div>
+              <p class="keepsake-monogram">Kimin adını çektiğin yalnızca sana özeldir.</p>
+            </div>
+
+            <div class="keepsake-bottom">
+              <span>Yüz doğrulama ile açılır</span>
+            </div>
+          </div>
+
+          <!-- Frame State 2: Optical Viewfinder -->
+          <div id="stageScanner" class="frame-layer stage-scanner hidden">
+            <video id="webcam" autoplay muted playsinline></video>
+            <canvas id="overlayCanvas"></canvas>
+            <div class="scanner-radar" aria-hidden="true"></div>
+            <div id="lockShockwave" class="lock-shockwave" aria-hidden="true"></div>
+
+            <!-- Skeleton Shimmer Overlay (While camera/models initialize) -->
+            <div id="scannerSkeleton" class="scanner-skeleton">
+              <div class="skeleton-circle"></div>
+              <div class="skeleton-bar"></div>
+              <div class="skeleton-bar short"></div>
+            </div>
+
+            <svg class="viewfinder-ring" viewBox="0 0 220 220" aria-hidden="true">
+              <circle class="viewfinder-ticks" cx="110" cy="110" r="107" fill="none" stroke="currentColor" stroke-width="1" stroke-dasharray="2 8" opacity="0.45"/>
+              <circle cx="110" cy="110" r="102" fill="none" stroke="rgba(242, 237, 228, 0.16)" stroke-width="1.5"/>
+              <circle id="lockProgress" cx="110" cy="110" r="102" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-dasharray="640.88" stroke-dashoffset="640.88" transform="rotate(-90 110 110)"/>
+            </svg>
+          </div>
+
+          <!-- Frame State 3: Lottery Ticket Scratch-Off Reveal -->
+          <div id="stageReveal" class="frame-layer stage-reveal hidden">
+            <!-- Revealed Recipient Card Underneath -->
+            <div id="ivoryLetterCard" class="ivory-letter-card">
+              <div class="letter-sheen" aria-hidden="true"></div>
+              <div class="ivory-inner-rule">
+                <p class="letter-kicker">Hediye alacağın kişi</p>
+                <h2 id="revealRecipientName" class="recipient-name">—</h2>
+                <div id="revealGiftBox" class="reveal-gift-box hidden">
+                  <span class="gift-kicker">Havuzdan çıkan hediye</span>
+                  <strong id="revealGiftIdea" class="gift-idea-text">—</strong>
+                </div>
+                <p id="revealRecipientHint" class="recipient-hint hidden"></p>
+                <p id="revealReminder" class="reveal-reminder hidden"></p>
+              </div>
+            </div>
+
+            <!-- Interactive Lottery Foil Scratch-Off Overlay -->
+            <div id="scratchOverlay" class="reveal-cover reveal-scratch">
+              <canvas id="scratchCanvas" class="scratch-canvas"></canvas>
+              <canvas id="scratchDebrisCanvas" class="scratch-debris-canvas" aria-hidden="true"></canvas>
+            </div>
+          </div>
+
+          <!-- Frame State 4: Phase 1 - 3 Gift Ideas Form -->
+          <div id="stageIdeaForm" class="frame-layer stage-idea-form hidden">
+            <div class="idea-form-inner">
+              <span class="idea-form-kicker">Ortak Hediye Havuzu</span>
+              <h2 class="idea-form-title">3 Hediye Fikri</h2>
+              <form id="participantIdeaForm" class="idea-form-fields" novalidate>
+                <input id="ideaInput1" type="text" maxlength="60" autocomplete="off" placeholder="1. Hediye fikri" aria-label="1. Hediye fikri">
+                <input id="ideaInput2" type="text" maxlength="60" autocomplete="off" placeholder="2. Hediye fikri" aria-label="2. Hediye fikri">
+                <input id="ideaInput3" type="text" maxlength="60" autocomplete="off" placeholder="3. Hediye fikri" aria-label="3. Hediye fikri">
+                <button type="submit" id="submitIdeasBtn" class="btn-primary-concept btn-idea-submit">
+                  <span class="btn-sheen" aria-hidden="true"></span>
+                  <i class="ph ph-paper-plane-tilt" aria-hidden="true"></i>
+                  <span>Mühürle ve Gönder</span>
+                </button>
+              </form>
+            </div>
+          </div>
+
+          <!-- Frame State 5: Phase 1 - Envelope Sealing & Mailing Animation -->
+          <div id="stageEnvelopeAnim" class="frame-layer stage-envelope-anim hidden">
+            <div class="envelope-scene">
+              <div id="envWrapper" class="env-wrapper">
+                <div class="env-aura" aria-hidden="true"></div>
+                <div class="env-back"></div>
+                <div id="envLetterSlip" class="env-letter-slip">
+                  <div class="env-slip-head">
+                    <i class="ph ph-sparkle" aria-hidden="true"></i>
+                    <span class="env-slip-kicker">3 Hediye Fikri</span>
+                  </div>
+                  <ul id="envSlipList" class="env-slip-list"></ul>
+                </div>
+                <div class="env-pocket" aria-hidden="true">
+                  <svg class="env-pocket-svg" viewBox="0 0 228 148" preserveAspectRatio="none">
+                    <polygon points="0,0 114,82 0,148" fill="var(--surface-card)" />
+                    <polygon points="228,0 114,82 228,148" fill="var(--surface-card)" />
+                    <polygon points="0,148 114,72 228,148" fill="var(--surface-panel)" />
+                    <polygon points="0,148 114,72 228,148" fill="rgba(203, 176, 120, 0.06)" />
+                    <polyline points="0,0 114,82 228,0" fill="none" stroke="var(--accent-soft)" stroke-width="1.2" />
+                    <polyline points="0,148 114,72 228,148" fill="none" stroke="var(--accent)" stroke-width="1.1" stroke-opacity="0.55" />
+                  </svg>
+                </div>
+                <div class="env-sheen" aria-hidden="true">
+                  <div class="env-sheen-bar"></div>
+                </div>
+                <div id="envFlap" class="env-flap" aria-hidden="true">
+                  <svg class="env-flap-svg" viewBox="0 0 228 84" preserveAspectRatio="none">
+                    <polygon points="0,0 228,0 114,84" fill="var(--surface-panel)" />
+                    <polygon points="0,0 228,0 114,84" fill="rgba(203, 176, 120, 0.08)" />
+                    <polyline points="2,1 114,82 226,1" fill="none" stroke="var(--accent)" stroke-width="1.3" stroke-opacity="0.82" />
+                    <polyline points="14,5 114,75 214,5" fill="none" stroke="var(--accent)" stroke-width="0.7" stroke-opacity="0.38" />
+                  </svg>
+                </div>
+                <div id="envWaxSeal" class="env-wax-seal" aria-hidden="true">
+                  <span class="env-seal-ring"></span>
+                  <span class="env-seal-inner-ring"></span>
+                  <span class="env-spark es-1"></span>
+                  <span class="env-spark es-2"></span>
+                  <span class="env-spark es-3"></span>
+                  <span class="env-spark es-4"></span>
+                  <i class="ph ph-sparkle"></i>
+                </div>
+              </div>
+              <p id="envAnimCaption" class="env-anim-caption">Yazdıkların zarflanıyor...</p>
+            </div>
+          </div>
+
+          <!-- Frame State 6: Phase 1 - Waiting for Draw -->
+          <div id="stageWaitingPool" class="frame-layer stage-waiting-pool hidden">
+            <div class="waiting-vault-card">
+              <div class="waiting-badge-icon" aria-hidden="true">
+                <i class="ph ph-seal-check"></i>
+              </div>
+              <span class="waiting-kicker">Hediye Havuzu</span>
+              <h2 class="waiting-title">Kura Bekleniyor</h2>
+              <p id="waitingPoolRatio" class="waiting-ratio mono-num">0 / 0 kişi gönderdi</p>
+              <div class="waiting-progress-track" aria-hidden="true">
+                <div id="waitingProgressFill" class="waiting-progress-fill"></div>
+              </div>
+              <div id="waitingStatusPills" class="waiting-status-pills"></div>
+            </div>
+          </div>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <!-- Admin Panel Modal (Fair Mode by default; 2nd code unlocks God Mode) -->
+  <div id="godModeModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="godModeTitle">
+    <div class="god-sheet modal-card">
+      <header class="god-header">
+        <div>
+          <span id="adminPanelBadge" class="god-badge">Admin Panel</span>
+          <h2 id="godModeTitle" class="god-title">Grup ve Çekiliş Yönetimi</h2>
+        </div>
+        <div class="god-header-actions">
+          <button type="button" id="lockGodModeBtn" class="btn-outline btn-sm-lock" title="Panel erişimini gizle ve kilitle">
+            <i class="ph ph-lock-simple" aria-hidden="true"></i>
+            <span>Kilitle</span>
+          </button>
+          <button type="button" id="closeGodModeBtn" class="close-x" aria-label="Paneli kapat">
+            <i class="ph ph-x" aria-hidden="true"></i>
+          </button>
+        </div>
+      </header>
+
+      <nav class="god-tabs" role="tablist">
+        <button type="button" class="god-tab active" data-tab="participants" role="tab" aria-selected="true">
+          <i class="ph ph-users" aria-hidden="true"></i>
+          <span>Katılımcılar</span>
+        </button>
+        <button type="button" class="god-tab" data-tab="draw" role="tab" aria-selected="false">
+          <i class="ph ph-sliders-horizontal" aria-hidden="true"></i>
+          <span>Ayarlar ve Kura</span>
+        </button>
+        <button type="button" class="god-tab" data-tab="groups" role="tab" aria-selected="false">
+          <i class="ph ph-users-three" aria-hidden="true"></i>
+          <span>Gruplarım</span>
+        </button>
+        <button type="button" id="godTabBtn" class="god-tab god-tab-secret hidden" data-tab="god" role="tab" aria-selected="false">
+          <i class="ph ph-eye" aria-hidden="true"></i>
+          <span>God Mode</span>
+        </button>
+      </nav>
+
+      <div class="god-body">
+        <!-- Tab 1: Katılımcılar -->
+        <section id="tab-participants" class="god-tab-panel active">
+          <div class="panel-toolbar">
+            <div class="toolbar-info">
+              <strong>Katılımcılar</strong>
+              <span>Yüz fotoğrafları saklanmaz, yalnızca sayısal imza çıkarılır.</span>
+            </div>
+            <div class="toolbar-btns">
+              <button type="button" id="createFourTemplateBtn" class="btn-outline hidden">+ 4 kişi</button>
+              <button type="button" id="addParticipantBtn" class="btn-brass-sm">+ Kişi ekle</button>
+            </div>
+          </div>
+
+          <div id="participantList" class="participant-list"></div>
+        </section>
+
+        <!-- Tab 2: Ayarlar ve Kura (Sade ve Adil) -->
+        <section id="tab-draw" class="god-tab-panel hidden">
+          <div class="settings-grid settings-compact">
+            <div class="field-group">
+              <label for="cfgTitle">Grup / Etkinlik adı</label>
+              <input id="cfgTitle" type="text" placeholder="Yılbaşı Çekilişi">
+            </div>
+            <div class="field-group">
+              <label for="cfgBudget">Hediye bütçesi</label>
+              <input id="cfgBudget" type="text" placeholder="Örn: 750 TL">
+            </div>
+            <div class="field-group">
+              <label for="cfgDate">Tarih</label>
+              <input id="cfgDate" type="text" placeholder="Örn: 31 Aralık">
+            </div>
+          </div>
+
+          <div class="god-section">
+            <div class="section-head">
+              <h3>Tema</h3>
+              <span class="muted-sm">Kart tasarımı ve kazıma folyosu</span>
+            </div>
+            <div class="theme-grid" role="radiogroup" aria-label="Konsept ve Görsel Tema">
+              <button type="button" class="theme-option" data-theme-choice="orman">
+                <div class="theme-option-top">
+                  <span class="theme-swatches">
+                    <i style="background:#071310"></i>
+                    <i style="background:#cbb078"></i>
+                    <i style="background:#0e2a21"></i>
+                  </span>
+                  <span class="mechanic-badge">Art Deco</span>
+                </div>
+                <span class="theme-meta">
+                  <strong>Zümrüt Kemer</strong>
+                </span>
+              </button>
+
+              <button type="button" class="theme-option" data-theme-choice="gece">
+                <div class="theme-option-top">
+                  <span class="theme-swatches">
+                    <i style="background:#09090b"></i>
+                    <i style="background:#c7a76c"></i>
+                    <i style="background:#8f2326"></i>
+                  </span>
+                  <span class="mechanic-badge">Pirinç</span>
+                </div>
+                <span class="theme-meta">
+                  <strong>Kraliyet Mektubu</strong>
+                </span>
+              </button>
+
+              <button type="button" class="theme-option" data-theme-choice="fildisi">
+                <div class="theme-option-top">
+                  <span class="theme-swatches">
+                    <i style="background:#f6f4ef"></i>
+                    <i style="background:#c7a052"></i>
+                    <i style="background:#141311"></i>
+                  </span>
+                  <span class="mechanic-badge">Altın Bilet</span>
+                </div>
+                <span class="theme-meta">
+                  <strong>Paris Baskı</strong>
+                </span>
+              </button>
+
+              <button type="button" class="theme-option" data-theme-choice="buzul">
+                <div class="theme-option-top">
+                  <span class="theme-swatches">
+                    <i style="background:#090e16"></i>
+                    <i style="background:#bccce0"></i>
+                    <i style="background:#3e658f"></i>
+                  </span>
+                  <span class="mechanic-badge">Gümüş</span>
+                </div>
+                <span class="theme-meta">
+                  <strong>Kuzey Buzulu</strong>
+                </span>
+              </button>
+            </div>
+          </div>
+
+          <div class="god-section">
+            <div class="draw-status-row">
+              <div>
+                <div class="draw-status-title">Kura durumu</div>
+                <div id="drawStatusBadge" class="draw-badge">Henüz kura çekilmedi</div>
+                <div id="poolCountNote" class="muted-sm"></div>
+              </div>
+              <div class="draw-btns">
+                <button type="button" id="pushConfigBtn" class="btn-outline">Buluta yayınla</button>
+                <button type="button" id="runDrawBtn" class="btn-brass-sm">Gizli kura çek</button>
+                <button type="button" id="clearDrawBtn" class="btn-danger-ghost hidden">Sıfırla</button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Tab 3: Gruplarım -->
+        <section id="tab-groups" class="god-tab-panel hidden">
+          <div class="active-group-banner">
+            <div class="active-group-info">
+              <span class="muted-sm">Aktif Grup Kodu</span>
+              <strong id="adminActiveGroupCode" class="mono-num">—</strong>
+            </div>
+            <div class="active-group-actions">
+              <button type="button" id="copyInviteLinkBtn" class="btn-brass-sm">
+                <i class="ph ph-link" aria-hidden="true"></i>
+                <span>Davet Linkini Kopyala</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="god-section">
+            <div class="section-head">
+              <h3>Yeni Grup Oluştur</h3>
+            </div>
+            <div class="new-group-row">
+              <input id="newGroupNameInput" type="text" maxlength="40" placeholder="Grup adı (Örn: Ofis 2027)">
+              <button type="button" id="createGroupBtn" class="btn-brass-sm">+ Oluştur</button>
+            </div>
+          </div>
+
+          <div class="god-section">
+            <div class="section-head">
+              <h3>Kayıtlı Gruplarım</h3>
+            </div>
+            <div id="adminGroupList" class="group-list"></div>
+          </div>
+
+          <details class="god-section adv-details">
+            <summary class="adv-summary">Gelişmiş: Firebase ve JSON</summary>
+            <div class="adv-body">
+              <div class="sync-row">
+                <input id="cfgSyncUrl" type="url" placeholder="https://proje-default-rtdb.europe-west1.firebasedatabase.app" aria-label="Firebase Realtime Database URL">
+                <button type="button" id="testSyncBtn" class="btn-outline">Eşitle / Çek</button>
+              </div>
+              <p id="cloudSyncStatus" class="muted-sm">Boşsa yerel mod; URL varsa tüm telefonlar canlı eşitlenir.</p>
+              <div class="export-actions">
+                <button type="button" id="downloadJsonBtn" class="btn-outline">data.json indir</button>
+                <button type="button" id="copyJsonBtn" class="btn-outline">JSON kopyala</button>
+                <label class="btn-outline file-btn">
+                  JSON yükle
+                  <input id="importJsonInput" type="file" accept="application/json,.json" hidden>
+                </label>
+                <button type="button" id="resetLocalDraftBtn" class="btn-danger-ghost">Taslağı sıfırla</button>
+                <button type="button" id="resetCloudBtn" class="btn-danger-ghost">Bulutta sıfırla</button>
+              </div>
+            </div>
+          </details>
+        </section>
+
+        <!-- Tab 4: Secret God Mode (Unlocked only by 2nd Konami Code inside Admin Panel) -->
+        <section id="tab-god" class="god-tab-panel hidden">
+          <div class="god-section" style="margin-top: 0; padding-top: 0; border-top: none;">
+            <div class="draw-status-row">
+              <div>
+                <div class="draw-status-title">Gizli Eşleşmeler (God Mode)</div>
+                <div class="muted-sm">Yalnızca ikinci gizli kod ile erişilebilir.</div>
+              </div>
+              <div class="draw-btns">
+                <button type="button" id="toggleRevealPairingsBtn" class="btn-outline hidden">Eşleşmeleri göster</button>
+              </div>
+            </div>
+            <div id="secretPairingsBox" class="secret-pairings hidden"></div>
+          </div>
+
+          <div class="god-section">
+            <div class="section-head">
+              <h3>Hariç tutma kuralları (birbirine çıkmasın)</h3>
+              <span class="muted-sm">Çift yönlü uygulanır; sonraki kurada geçerli olur</span>
+            </div>
+            <div class="exclusion-adder">
+              <select id="exclA" aria-label="Birinci kişi"></select>
+              <span class="excl-arrow" aria-hidden="true"><i class="ph ph-arrows-left-right"></i></span>
+              <select id="exclB" aria-label="İkinci kişi"></select>
+              <button type="button" id="addExclusionBtn" class="btn-outline">Ekle</button>
+            </div>
+            <div id="exclusionList" class="exclusion-list"></div>
+          </div>
+
+          <div class="god-section">
+            <h3>Tam Simülasyon (Kazı-Kazan dahil)</h3>
+            <p class="muted-sm">Seçilen kişi için fikir girişi veya kura sonrası kazı-kazan ekranını test et.</p>
+            <div id="godSimButtons" class="sim-buttons"></div>
+          </div>
+
+          <div class="god-section">
+            <div class="section-head">
+              <h3>Yüz tanıma hassasiyeti</h3>
+              <span id="thresholdValueLabel" class="muted-tag mono-num">0.52 (Dengeli)</span>
+            </div>
+            <input id="cfgThreshold" type="range" min="0.42" max="0.60" step="0.01" value="0.52">
+            <div class="range-hints mono-num">
+              <span>0.42 (Sıkı)</span>
+              <span>0.52 (Önerilen)</span>
+              <span>0.60 (Esnek)</span>
+            </div>
+          </div>
+
+          <div class="god-section">
+            <label class="toggle-row">
+              <input id="cfgDebugHud" type="checkbox">
+              <span>
+                <strong>Canlı benzerlik skoru HUD'u</strong>
+                <small>Tarama sırasında katılımcıların Öklid mesafesini ve benzerlik yüzdesini göster.</small>
+              </span>
+            </label>
+          </div>
+        </section>
+      </div>
+    </div>
+  </div>
+
+  <!-- Group Switcher / Join Modal -->
+  <div id="groupModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="groupModalTitle">
+    <div class="enroll-sheet group-sheet modal-card">
+      <div class="modal-mini-head">
+        <span id="groupModalTitle" class="modal-title-sm">Gruplarım ve Grup Kodu</span>
+        <button type="button" id="closeGroupModalBtn" class="close-x" aria-label="Kapat">
+          <i class="ph ph-x" aria-hidden="true"></i>
+        </button>
+      </div>
+      <p class="pad-subtitle">Davet kodunu girerek bir çekilişe katılabilir veya kayıtlı grupların arasında geçiş yapabilirsin.</p>
+      <form id="joinGroupForm" class="join-group-form" novalidate>
+        <input id="joinGroupCodeInput" type="text" maxlength="120" placeholder="Grup kodu veya davet linki yapıştır" autocomplete="off">
+        <button type="submit" id="joinGroupSubmitBtn" class="btn-brass-sm">Gruba gir</button>
+      </form>
+      <div class="group-modal-section">
+        <span class="muted-sm">Kayıtlı Gruplar</span>
+        <div id="myGroupsList" class="group-list"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Live Camera Enrollment Sub-Modal -->
+  <div id="enrollCamModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="enrollCamTitle">
+    <div class="enroll-sheet modal-card">
+      <div class="modal-mini-head">
+        <span id="enrollCamTitle" class="modal-title-sm">Kameradan yüz imzası ekle</span>
+        <button type="button" id="closeEnrollCamBtn" class="close-x" aria-label="Kapat">
+          <i class="ph ph-x" aria-hidden="true"></i>
+        </button>
+      </div>
+      <p id="enrollTargetLabel" class="pad-subtitle"></p>
+      <div class="enroll-video-wrap">
+        <video id="enrollVideo" autoplay muted playsinline></video>
+        <div class="enroll-guide"></div>
+      </div>
+      <div class="enroll-actions">
+        <button type="button" id="captureEnrollBtn" class="btn-brass-sm">Yüzü yakala ve imza çıkar</button>
+        <button type="button" id="cancelEnrollBtn" class="btn-outline">Kapat</button>
+      </div>
+      <p id="enrollStatusText" class="muted-sm">Kameraya düz bakıp yakala butonuna bas.</p>
+    </div>
+  </div>
+</body>
+</html>
