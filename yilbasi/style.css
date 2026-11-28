@@ -142,27 +142,100 @@ body {
   font-family: var(--font-mono);
 }
 
-/* Art Deco Stepped Viewport Corners (Anchored to .app-shell, scrolls cleanly without overlapping UI) */
-.viewport-corner {
-  display: none;
+/* Background Texture, Mouse-Follow Light & Screen-Edge Art Deco Frame */
+.page-decor {
   position: absolute;
-  width: 34px;
-  height: 34px;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 1;
+}
+
+.bg-texture {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  opacity: 0.06;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.95'/%3E%3C/svg%3E");
+  background-size: 180px 180px;
+}
+
+:root[data-theme="orman"] .bg-texture {
+  opacity: 1;
+  background-image:
+    repeating-linear-gradient(45deg, rgba(203, 176, 120, 0.052) 0 1px, transparent 1px 42px),
+    repeating-linear-gradient(-45deg, rgba(203, 176, 120, 0.052) 0 1px, transparent 1px 42px),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.065'/%3E%3C/svg%3E");
+  background-size: auto, auto, 180px 180px;
+}
+
+.cursor-ambient-light {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 1;
+  background: radial-gradient(
+    480px circle at var(--cx, 50vw) var(--cy, 38vh),
+    rgba(203, 176, 120, 0.11) 0%,
+    rgba(203, 176, 120, 0.035) 38%,
+    transparent 72%
+  );
+  will-change: background;
+}
+
+:root[data-theme="fildisi"] .cursor-ambient-light {
+  background: radial-gradient(
+    440px circle at var(--cx, 50vw) var(--cy, 38vh),
+    rgba(149, 112, 48, 0.1) 0%,
+    transparent 68%
+  );
+}
+
+:root[data-theme="buzul"] .cursor-ambient-light {
+  background: radial-gradient(
+    460px circle at var(--cx, 50vw) var(--cy, 38vh),
+    rgba(188, 204, 224, 0.1) 0%,
+    transparent 70%
+  );
+}
+
+@media (pointer: coarse) {
+  .cursor-ambient-light {
+    display: none;
+  }
+}
+
+/* Art Deco Screen-Edge Frame (Visible in 'orman') */
+.viewport-frame {
+  display: none;
+  position: fixed;
+  inset: 14px;
+  border: 1px solid rgba(203, 176, 120, 0.22);
+  outline: 1px solid rgba(203, 176, 120, 0.09);
+  outline-offset: -6px;
   pointer-events: none;
   z-index: 2;
-  border-color: rgba(203, 176, 120, 0.48);
+}
+
+:root[data-theme="orman"] .viewport-frame {
+  display: block;
+}
+
+.viewport-corner {
+  position: absolute;
+  width: 28px;
+  height: 28px;
+  pointer-events: none;
+  border-color: rgba(203, 176, 120, 0.56);
   border-style: solid;
   border-width: 0;
 }
 
-:root[data-theme="orman"] .viewport-corner {
-  display: block;
-}
-
-.vc-tl { top: 20px; left: 20px; border-top-width: 2px; border-left-width: 2px; }
-.vc-tr { top: 20px; right: 20px; border-top-width: 2px; border-right-width: 2px; }
-.vc-bl { bottom: 20px; left: 20px; border-bottom-width: 2px; border-left-width: 2px; }
-.vc-br { bottom: 20px; right: 20px; border-bottom-width: 2px; border-right-width: 2px; }
+.vc-tl { top: 6px; left: 6px; border-top-width: 2px; border-left-width: 2px; }
+.vc-tr { top: 6px; right: 6px; border-top-width: 2px; border-right-width: 2px; }
+.vc-bl { bottom: 6px; left: 6px; border-bottom-width: 2px; border-left-width: 2px; }
+.vc-br { bottom: 6px; right: 6px; border-bottom-width: 2px; border-right-width: 2px; }
 
 /* App Shell (Viewport Stability: min-height 100dvh) */
 .app-shell {
@@ -859,11 +932,12 @@ body {
 }
 
 .keepsake-center {
+  width: 100%;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 24px;
+  gap: 62px;
 }
 
 .emblem-stage-wrap {
@@ -911,7 +985,7 @@ body {
 
 @keyframes emblemPulseDiamond {
   0% { transform: rotate(45deg) scale(0.85); opacity: 0.55; }
-  100% { transform: rotate(45deg) scale(1.75); opacity: 0; }
+  100% { transform: rotate(45deg) scale(1.42); opacity: 0; }
 }
 
 /* Micro Staggered 4-Point Star Glints (Zero-lag CSS only) */
@@ -986,10 +1060,10 @@ body {
 }
 
 .keepsake-monogram {
+  width: 100%;
   font-family: var(--font-display);
   font-size: 1.32rem;
   line-height: 1.38;
-  max-width: 22ch;
   color: var(--ink-ivory);
   text-align: center;
   text-wrap: balance;
@@ -2650,23 +2724,12 @@ body {
 
 /* Concept 3 ('orman'): Centered 1920s Art Deco Monumental Archway */
 :root[data-theme="orman"] .app-shell {
-  max-width: min(96vw, 1420px);
-  padding: calc(28px + env(safe-area-inset-top)) 42px calc(44px + env(safe-area-inset-bottom));
-}
-
-:root[data-theme="orman"] .app-shell::before {
-  content: "";
-  position: absolute;
-  inset: 14px;
-  border: 1px solid rgba(203, 176, 120, 0.18);
-  outline: 1px solid rgba(203, 176, 120, 0.08);
-  outline-offset: -6px;
-  pointer-events: none;
-  z-index: 1;
+  max-width: 100%;
+  padding: calc(28px + env(safe-area-inset-top)) 44px calc(44px + env(safe-area-inset-bottom));
 }
 
 :root[data-theme="orman"] .stage-sealed {
-  padding: 58px 28px 34px;
+  padding: 56px 28px 26px;
 }
 
 :root[data-theme="orman"] .editorial-grid {
@@ -2878,17 +2941,23 @@ body {
   .app-shell,
   :root[data-theme="orman"] .app-shell {
     max-width: 100%;
-    padding: calc(22px + env(safe-area-inset-top)) 20px calc(36px + env(safe-area-inset-bottom));
+    padding: calc(22px + env(safe-area-inset-top)) 22px calc(38px + env(safe-area-inset-bottom));
   }
 
-  :root[data-theme="orman"] .app-shell::before {
+  .viewport-frame {
+    position: absolute;
     inset: 8px;
   }
 
-  .vc-tl { top: 14px; left: 14px; }
-  .vc-tr { top: 14px; right: 14px; }
-  .vc-bl { bottom: 14px; left: 14px; }
-  .vc-br { bottom: 14px; right: 14px; }
+  .viewport-corner {
+    width: 20px;
+    height: 20px;
+  }
+
+  .vc-tl { top: 4px; left: 4px; }
+  .vc-tr { top: 4px; right: 4px; }
+  .vc-bl { bottom: 4px; left: 4px; }
+  .vc-br { bottom: 4px; right: 4px; }
 
   :root[data-theme="buzul"] .hero-block,
   :root[data-theme="buzul"] .action-area {

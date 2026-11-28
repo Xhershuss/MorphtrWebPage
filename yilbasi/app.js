@@ -194,14 +194,13 @@
   }
 
   function resetIslandToResting() {
-    const yr = state.event?.year || '2027';
     const phase = getAppPhase();
-    let label = `${yr} / Hazırlık`;
+    let label = 'Hazırlık';
     if (phase === 'draw-ready') {
-      label = `${yr} / Kura hazır`;
+      label = 'Kura hazır';
     } else if (phase === 'collect-ideas') {
       const submittedCount = state.participants.filter((p) => hasSubmittedIdeas(p)).length;
-      label = `${yr} / Fikir havuzu (${submittedCount}/${state.participants.length})`;
+      label = `Fikir havuzu (${submittedCount}/${state.participants.length})`;
     }
     setIslandStatus(label, 'idle', true);
   }
@@ -2934,6 +2933,23 @@
         showToast(`${state.event?.title || cleanId} grubuna geçildi.`, 'success');
       }
     });
+
+    // Subtle page-wide mouse-follow ambient glow (rAF-throttled, desktop/fine pointer only)
+    if (window.matchMedia && window.matchMedia('(pointer: fine)').matches) {
+      let glowRaf = null;
+      let gx = 0;
+      let gy = 0;
+      window.addEventListener('pointermove', (e) => {
+        gx = e.clientX;
+        gy = e.clientY;
+        if (glowRaf) return;
+        glowRaf = requestAnimationFrame(() => {
+          document.documentElement.style.setProperty('--cx', `${gx.toFixed(0)}px`);
+          document.documentElement.style.setProperty('--cy', `${gy.toFixed(0)}px`);
+          glowRaf = null;
+        });
+      }, { passive: true });
+    }
 
     // Holographic spotlight sheen + 3D tilt across card frame (disabled while scanning, scratching, or entering ideas)
     const frame = $('portraitFrame');

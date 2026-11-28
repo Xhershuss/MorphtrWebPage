@@ -28,19 +28,24 @@
   <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;600;700&family=Fraunces:ital,opsz,wght@0,9..144,400..600;1,9..144,400..600&family=JetBrains+Mono:wght@400;500;600&family=Outfit:wght@300;400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@phosphor-icons/web@2.1.1/src/regular/style.css">
 
-  <link rel="stylesheet" href="/yilbasi/style.css?v=3">
+  <link rel="stylesheet" href="/yilbasi/style.css?v=6">
   <script defer src="https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/gsap.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.3/dist/confetti.browser.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.14/dist/face-api.js"></script>
-  <script defer src="/yilbasi/app.js?v=3"></script>
+  <script defer src="/yilbasi/app.js?v=6"></script>
 </head>
 <body>
+  <div class="page-decor" aria-hidden="true">
+    <div class="bg-texture"></div>
+    <div id="cursorGlow" class="cursor-ambient-light"></div>
+    <div class="viewport-frame">
+      <span class="viewport-corner vc-tl"></span>
+      <span class="viewport-corner vc-tr"></span>
+      <span class="viewport-corner vc-bl"></span>
+      <span class="viewport-corner vc-br"></span>
+    </div>
+  </div>
   <div class="app-shell">
-    <!-- Art Deco Stepped Brass Viewport Corners (Visible in 'orman') -->
-    <span class="viewport-corner vc-tl" aria-hidden="true"></span>
-    <span class="viewport-corner vc-tr" aria-hidden="true"></span>
-    <span class="viewport-corner vc-bl" aria-hidden="true"></span>
-    <span class="viewport-corner vc-br" aria-hidden="true"></span>
     <!-- Top Utility Bar with Dynamic Island -->
     <header class="topbar">
       <div class="topbar-left">
@@ -57,7 +62,7 @@
       <!-- Dynamic Island Status Pill -->
       <div id="dynamicIsland" class="dynamic-island" role="status" aria-live="polite">
         <span class="island-pulse" aria-hidden="true"></span>
-        <span id="islandLabel" class="island-label">2027</span>
+        <span id="islandLabel" class="island-label">Hazırlık</span>
       </div>
 
       <div class="topbar-actions">
