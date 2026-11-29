@@ -860,19 +860,18 @@
           }
           if (Array.isArray(cfg.participants)) {
             state.participants = cfg.participants.map((cp) => {
-              const prev = state.participants.find((lp) => lp.id === cp.id);
               const sub = subs[cp.id];
               const ideas = sub && Array.isArray(sub.ideas)
                 ? [0, 1, 2].map((i) => String(sub.ideas[i] || '').trim())
-                : (prev?.ideas || ['', '', '']);
-              const filled = ideas.filter((x) => String(x || '').trim().length > 0).length;
+                : ['', '', ''];
+              const hasRemoteSub = Boolean(sub) && ideas.some((x) => x.length > 0);
               return {
                 id: cp.id || makeId(),
                 name: String(cp.name || ''),
                 hint: String(cp.hint || ''),
                 ideas,
-                ideasSubmitted: Boolean(sub) || Boolean(prev?.ideasSubmitted) || filled >= 3,
-                ideasSubmittedAt: sub?.submittedAt || prev?.ideasSubmittedAt || null,
+                ideasSubmitted: hasRemoteSub,
+                ideasSubmittedAt: hasRemoteSub ? (sub?.submittedAt || null) : null,
                 descriptors: Array.isArray(cp.descriptors) ? cp.descriptors : []
               };
             });
@@ -898,7 +897,7 @@
           }
         });
 
-        if (remote.draw !== undefined) {
+        if (remote.draw !== undefined || (remote.config && typeof remote.config === 'object')) {
           const nextDraw = remote.draw && remote.draw.payload ? remote.draw : null;
           if (JSON.stringify(state.draw) !== JSON.stringify(nextDraw)) {
             state.draw = nextDraw;
@@ -2856,6 +2855,11 @@
       badge.textContent = `Adil kura hazır — ${Object.keys(pairings).length} kişi eşleştirildi (gizli)`;
       badge.classList.add('ready');
       clearBtn?.classList.remove('hidden');
+    } else if (activeMode === 'pool' && state.participants.filter((p) => Array.isArray(p.descriptors) && p.descriptors.length > 0).length >= 2) {
+      const submittedCount = state.participants.filter((p) => p.ideasSubmitted).length;
+      badge.textContent = `1. Aşama Aktif — Fikirler Toplanıyor (${submittedCount}/${state.participants.length})`;
+      badge.classList.add('ready');
+      clearBtn?.classList.add('hidden');
     } else {
       badge.textContent = 'Henüz kura çekilmedi';
       badge.classList.remove('ready');
@@ -3453,9 +3457,22 @@
           showToast('Tüm katılımcıların ismini doldurmalısın.', 'error');
           return;
         }
-        const receiverMap = generateDerangement(state.participants, state.exclusions);
         const usePool = getDrawMode() === 'pool';
         const sharedPool = usePool ? shuffleArray(getSharedGiftPool()) : [];
+        if (usePool && sharedPool.length === 0) {
+          showToast('Ortak Hediye Havuzu modunda önce katılımcılar fikir göndermeli. Havuzsuz çekiliş için Klasik Kura modunu seçebilirsin.', 'error');
+          return;
+        }
+        if (usePool) {
+          const submittedCount = state.participants.filter((p) => p.ideasSubmitted).length;
+          if (submittedCount < state.participants.length) {
+            const proceed = window.confirm(
+              `Şu ana kadar ${submittedCount}/${state.participants.length} kişi hediye fikri gönderdi (${sharedPool.length} fikir). Yine de 2. aşamaya geçip kurayı çekmek istiyor musun?`
+            );
+            if (!proceed) return;
+          }
+        }
+        const receiverMap = generateDerangement(state.participants, state.exclusions);
         const giversShuffled = shuffleArray(state.participants);
         const pairings = {};
         giversShuffled.forEach((giver, idx) => {
