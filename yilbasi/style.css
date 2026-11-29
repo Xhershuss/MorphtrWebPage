@@ -2754,21 +2754,30 @@ body {
   user-select: none;
   -webkit-user-select: none;
   touch-action: manipulation;
+  transition: transform 0.14s ease, box-shadow 0.2s ease;
+}
+
+.btn-hold-draw.is-holding {
+  transform: scale(0.975);
+  box-shadow: 0 0 0 3px rgba(242, 237, 228, 0.34), 0 8px 20px rgba(0, 0, 0, 0.36);
 }
 
 .btn-hold-draw .hold-fill {
   position: absolute;
   inset: 0;
-  background: rgba(255, 255, 255, 0.28);
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0.26), rgba(255, 255, 255, 0.62));
+  border-right: 3px solid rgba(255, 255, 255, 0.92);
   transform: scaleX(0);
   transform-origin: left center;
-  transition: transform 0.14s ease-out;
+  opacity: 0;
+  transition: transform 0.14s ease-out, opacity 0.14s ease;
   pointer-events: none;
 }
 
 .btn-hold-draw.is-holding .hold-fill {
+  opacity: 1;
   transform: scaleX(1);
-  transition: transform 1.05s linear;
+  transition: transform 1.05s linear, opacity 0.08s ease;
 }
 
 .btn-hold-draw .hold-label {
@@ -2861,8 +2870,8 @@ body {
 
 .schema-edge {
   fill: none;
-  stroke: var(--border-strong);
-  stroke-width: 1.75;
+  stroke: rgba(255, 255, 255, 0.85);
+  stroke-width: 1.85;
   transition: stroke 0.18s ease, stroke-width 0.18s ease, opacity 0.18s ease;
 }
 
@@ -2889,10 +2898,10 @@ body {
 }
 
 .schema-edge.is-preview-link {
-  stroke: var(--border-subtle);
-  stroke-width: 1.1;
+  stroke: rgba(255, 255, 255, 0.34);
+  stroke-width: 1.2;
   stroke-dasharray: 3 4;
-  opacity: 0.65;
+  opacity: 0.75;
 }
 
 .schema-node.is-submitted .schema-node-ring {

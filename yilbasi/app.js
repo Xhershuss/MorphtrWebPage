@@ -3151,23 +3151,23 @@
       badge.textContent = `Taslak kura hazır (${Object.keys(pairings).length} kişi) — buluta yayınlanmadı`;
       badge.classList.remove('ready');
       clearBtn?.classList.remove('hidden');
-      if (runLabel) runLabel.textContent = 'Mevcut kurayı yayınla (Basılı tut)';
+      if (runLabel) runLabel.textContent = 'Mevcut kurayı yayınla';
     } else if (pairings && state.participants.length >= 2) {
       badge.textContent = `Adil kura hazır — ${Object.keys(pairings).length} kişi eşleştirildi (gizli)`;
       badge.classList.add('ready');
       clearBtn?.classList.remove('hidden');
-      if (runLabel) runLabel.textContent = 'Yeniden kura çek (Basılı tut)';
+      if (runLabel) runLabel.textContent = 'Yeniden kura çek';
     } else if (activeMode === 'pool' && state.participants.filter((p) => Array.isArray(p.descriptors) && p.descriptors.length > 0).length >= 2) {
       const submittedCount = state.participants.filter((p) => p.ideasSubmitted).length;
       badge.textContent = `1. Aşama Aktif — Fikirler Toplanıyor (${submittedCount}/${state.participants.length})`;
       badge.classList.add('ready');
       clearBtn?.classList.add('hidden');
-      if (runLabel) runLabel.textContent = 'Gizli kura çek (Basılı tut)';
+      if (runLabel) runLabel.textContent = 'Gizli kura çek';
     } else {
       badge.textContent = 'Henüz kura çekilmedi';
       badge.classList.remove('ready');
       clearBtn?.classList.add('hidden');
-      if (runLabel) runLabel.textContent = 'Gizli kura çek (Basılı tut)';
+      if (runLabel) runLabel.textContent = 'Gizli kura çek';
     }
   }
 
@@ -3252,7 +3252,7 @@
 
     const defs = document.createElementNS(svgNS, 'defs');
     [
-      ['drawArrowIdle', 'var(--border-strong)'],
+      ['drawArrowIdle', '#ffffff'],
       ['drawArrowOut', 'var(--accent)'],
       ['drawArrowIn', 'var(--success)']
     ].forEach(([markerId, colorVal]) => {
