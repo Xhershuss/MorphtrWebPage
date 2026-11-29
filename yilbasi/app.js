@@ -7,6 +7,8 @@
   const SHARED_SYNC_URL_KEY = 'morphtr_yilbasi_sync_url_v2';
   const ADMIN_SESSION_KEY = 'morphtr_yilbasi_admin_unlocked';
   const GOD_SESSION_KEY = 'morphtr_yilbasi_god_unlocked';
+  const ADMIN_VERIFIED_MAP_KEY = 'morphtr_yilbasi_verified_admins_v1';
+  const ADMIN_SETUP_MAP_KEY = 'morphtr_yilbasi_setup_groups_v1';
   const DEFAULT_GROUP_ID = 'varsayilan';
   const KONAMI_SEQ = [
     'ArrowUp', 'ArrowUp', 'ArrowDown', 'ArrowDown',
@@ -73,6 +75,7 @@
   let activeStream = null;
   let scanTimer = null;
   let scannerActive = false;
+  let scanPurpose = 'normal';
   let consecutiveMatches = { id: null, count: 0 };
   let livenessState = { participant: null, baselineEar: 0, minEar: 1, closedSeen: false, verifyAttempts: 0, startedAt: 0, lastSeenAt: 0 };
   let lastCloudPullAt = 0;
@@ -152,12 +155,76 @@
     return '';
   }
 
+  function readSessionMap(key) {
+    try {
+      const raw = sessionStorage.getItem(key);
+      const parsed = raw ? JSON.parse(raw) : {};
+      return parsed && typeof parsed === 'object' ? parsed : {};
+    } catch {
+      return {};
+    }
+  }
+
+  function writeSessionMap(key, map) {
+    try {
+      sessionStorage.setItem(key, JSON.stringify(map));
+    } catch {
+      // ignore storage errors
+    }
+  }
+
+  function getGroupAdmins(targetParticipants = state.participants) {
+    return (Array.isArray(targetParticipants) ? targetParticipants : []).filter((p) => Boolean(p && p.isAdmin));
+  }
+
+  function getEnrolledAdmins(targetParticipants = state.participants) {
+    return getGroupAdmins(targetParticipants).filter((p) => Array.isArray(p.descriptors) && p.descriptors.length > 0);
+  }
+
+  function getVerifiedAdminParticipant(groupId = activeGroupId) {
+    const map = readSessionMap(ADMIN_VERIFIED_MAP_KEY);
+    const id = map[groupId];
+    if (!id) return null;
+    return state.participants.find((p) => p.id === id && p.isAdmin) || null;
+  }
+
+  function setVerifiedAdminForGroup(groupId, participantId) {
+    const map = readSessionMap(ADMIN_VERIFIED_MAP_KEY);
+    map[groupId] = participantId;
+    writeSessionMap(ADMIN_VERIFIED_MAP_KEY, map);
+    try {
+      sessionStorage.setItem(ADMIN_SESSION_KEY, '1');
+    } catch {
+      // ignore
+    }
+  }
+
+  function markGroupInSetupSession(groupId = activeGroupId) {
+    const map = readSessionMap(ADMIN_SETUP_MAP_KEY);
+    map[groupId] = true;
+    writeSessionMap(ADMIN_SETUP_MAP_KEY, map);
+    try {
+      sessionStorage.setItem(ADMIN_SESSION_KEY, '1');
+    } catch {
+      // ignore
+    }
+  }
+
+  function isGroupInSetupSession(groupId = activeGroupId) {
+    const map = readSessionMap(ADMIN_SETUP_MAP_KEY);
+    return Boolean(map[groupId]);
+  }
+
   function isAdminUnlocked() {
     try {
-      return sessionStorage.getItem(ADMIN_SESSION_KEY) === '1';
+      if (sessionStorage.getItem(ADMIN_SESSION_KEY) !== '1') return false;
     } catch {
       return false;
     }
+    const enrolledAdmins = getEnrolledAdmins();
+    if (enrolledAdmins.length === 0) return true;
+    if (getVerifiedAdminParticipant(activeGroupId)) return true;
+    return isGroupInSetupSession(activeGroupId);
   }
 
   function isGodUnlocked() {
@@ -872,6 +939,7 @@
                 ideas,
                 ideasSubmitted: hasRemoteSub,
                 ideasSubmittedAt: hasRemoteSub ? (sub?.submittedAt || null) : null,
+                isAdmin: Boolean(cp.isAdmin),
                 descriptors: Array.isArray(cp.descriptors) ? cp.descriptors : []
               };
             });
@@ -934,6 +1002,7 @@
             id: p.id,
             name: String(p.name || ''),
             hint: String(p.hint || ''),
+            isAdmin: Boolean(p.isAdmin),
             descriptors: Array.isArray(p.descriptors) ? p.descriptors : []
           })),
           updatedAt: new Date().toISOString()
@@ -1563,11 +1632,20 @@
       }
     }
 
-    async function startScanner() {
-      const enrolledCount = state.participants.filter((p) => p.descriptors?.length > 0).length;
-      if (state.participants.length < 2 || enrolledCount < 2) {
-        showToast('Önce God Mode üzerinden en az 2 katılımcı ve yüz imzası ekle.', 'error');
-        return;
+    async function startScanner(options = {}) {
+      scanPurpose = options?.purpose === 'admin-auth' ? 'admin-auth' : 'normal';
+      if (scanPurpose === 'admin-auth') {
+        if (getEnrolledAdmins().length === 0) {
+          scanPurpose = 'normal';
+          openGodMode();
+          return;
+        }
+      } else {
+        const enrolledCount = state.participants.filter((p) => p.descriptors?.length > 0).length;
+        if (state.participants.length < 2 || enrolledCount < 2) {
+          showToast('Önce Admin Panel üzerinden en az 2 katılımcı ve yüz imzası ekle.', 'error');
+          return;
+        }
       }
 
       const frameEl = $('portraitFrame');
@@ -1604,8 +1682,14 @@
         await video.play();
 
         $('scannerSkeleton').classList.add('hidden');
-        $('scanStatusText').textContent = 'Yüz aranıyor...';
-        setIslandStatus('Kamera aktif / Yüz aranıyor', 'info', true);
+        $('scanStatusText').textContent = scanPurpose === 'admin-auth'
+          ? 'Yönetici doğrulaması: Admin yüzünü göster...'
+          : 'Yüz aranıyor...';
+        setIslandStatus(
+          scanPurpose === 'admin-auth' ? 'Admin yüzü bekleniyor' : 'Kamera aktif / Yüz aranıyor',
+          'info',
+          true
+        );
         scannerActive = true;
         scanTimer = setTimeout(runScanCycle, 20);
       } catch (err) {
@@ -1617,6 +1701,7 @@
 
     function stopScanner() {
       scannerActive = false;
+      scanPurpose = 'normal';
       resetLiveness();
       if (scanTimer) {
         clearTimeout(scanTimer);
@@ -1958,6 +2043,7 @@
   }
 
   async function completeRecognition(giver) {
+    const currentPurpose = scanPurpose;
     const shockwave = $('lockShockwave');
     if (shockwave) {
       shockwave.classList.remove('is-firing');
@@ -1966,7 +2052,6 @@
     }
     FaceEngine.stopScanner();
     if (navigator.vibrate) navigator.vibrate([25, 35, 50]);
-    SoundEngine.lockSuccess();
 
     if (CloudSync.isEnabled() && Date.now() - lastCloudPullAt > 12000) {
       setIslandStatus('Havuz durumu kontrol ediliyor...', 'info', true);
@@ -1974,6 +2059,21 @@
     }
 
     const freshGiver = state.participants.find((p) => p.id === giver.id) || giver;
+    if (currentPurpose === 'admin-auth') {
+      if (freshGiver.isAdmin) {
+        SoundEngine.lockSuccess();
+        setVerifiedAdminForGroup(activeGroupId, freshGiver.id);
+        showToast(`Admin doğrulandı: ${freshGiver.name}`, 'success');
+        openGodMode();
+      } else {
+        showToast(`Erişim reddedildi: ${freshGiver.name} bu grubun admini değil.`, 'error');
+        refreshMainView();
+      }
+      return;
+    }
+
+    SoundEngine.lockSuccess();
+
     if (getAppPhase() === 'draw-ready') {
       fireCelebrationConfetti();
       openRevealForGiver(freshGiver);
@@ -2275,7 +2375,12 @@
     setBrowserGroupParam(cleanId);
     refreshMainView();
     if (!$('godModeModal').classList.contains('hidden')) {
-      renderGodMode();
+      if (!isAdminUnlocked()) {
+        closeGodMode();
+        showToast('Bu gruba yalnızca kendi admini erişebilir — Yönetici Girişi ile yüz doğrula.', 'info');
+      } else {
+        renderGodMode();
+      }
     }
     return true;
   }
@@ -2398,6 +2503,7 @@
             ideas: cleanIdeas,
             ideasSubmitted: Boolean(p.ideasSubmitted) || filledCount >= 3,
             ideasSubmittedAt: p.ideasSubmittedAt || null,
+            isAdmin: Boolean(p.isAdmin),
             descriptors: Array.isArray(p.descriptors) ? p.descriptors : []
           };
         })
@@ -2421,13 +2527,56 @@
 
   function syncAdminTierUI() {
     const godOpen = isGodUnlocked();
+    const verifiedAdmin = getVerifiedAdminParticipant();
     $('godTabBtn')?.classList.toggle('hidden', !godOpen);
-    $('adminPanelBadge').textContent = godOpen ? 'Admin Panel • God Mode' : 'Admin Panel';
+    const adminTag = verifiedAdmin ? `Admin (${verifiedAdmin.name})` : 'Admin Panel';
+    $('adminPanelBadge').textContent = godOpen ? `${adminTag} • God Mode` : adminTag;
     const grp = groupRegistry.groups[activeGroupId];
     $('godModeTitle').textContent = `Grup Yönetimi — ${state.event?.title?.trim() || grp?.name || activeGroupId}`;
   }
 
+  function validateAdminSetupBeforePublish() {
+    const admins = getGroupAdmins();
+    if (admins.length === 0) {
+      showToast('Zorunlu: En az 1 katılımcıyı Admin olarak işaretlemelisin.', 'error');
+      switchAdminTab('participants');
+      return false;
+    }
+    const missingAdminNames = admins.some((p) => !String(p.name || '').trim());
+    if (missingAdminNames) {
+      showToast('Admin olarak seçtiğin katılımcıların isimlerini doldurmalısın.', 'error');
+      switchAdminTab('participants');
+      return false;
+    }
+    const enrolledAdmins = getEnrolledAdmins();
+    if (enrolledAdmins.length === 0) {
+      showToast('Seçilen admin(ler)den en az birinin yüz imzasını ekle ki yalnızca admin panele erişebilsin.', 'error');
+      switchAdminTab('participants');
+      return false;
+    }
+    return true;
+  }
+
+  async function requestAdminAccess() {
+    if (CloudSync.isEnabled()) {
+      await CloudSync.pull(activeGroupId).catch(() => {});
+    }
+    if (isAdminUnlocked() || getEnrolledAdmins().length === 0) {
+      openGodMode();
+      return;
+    }
+    showToast('Bu grupta admin kilidi aktif — yüzünle doğrula ve göz kırp.', 'info');
+    FaceEngine.startScanner({ purpose: 'admin-auth' });
+  }
+
   function openGodMode() {
+    if (getEnrolledAdmins().length > 0 && !getVerifiedAdminParticipant() && !isGroupInSetupSession()) {
+      requestAdminAccess();
+      return;
+    }
+    if (getEnrolledAdmins().length === 0) {
+      markGroupInSetupSession(activeGroupId);
+    }
     try {
       sessionStorage.setItem(ADMIN_SESSION_KEY, '1');
     } catch {
@@ -2479,6 +2628,9 @@
   function closeGodMode() {
     closeEnrollCam();
     $('godModeModal').classList.add('hidden');
+    if (state.participants.length > 0 && getGroupAdmins().length === 0) {
+      showToast('Hatırlatma: Yayınlamadan önce Katılımcılar sekmesinden en az 1 kişiyi Admin yapmalısın.', 'info');
+    }
     refreshMainView();
     playEntranceChoreography();
     setTimeout(() => {
@@ -2492,13 +2644,15 @@
     try {
       sessionStorage.removeItem(ADMIN_SESSION_KEY);
       sessionStorage.removeItem(GOD_SESSION_KEY);
+      sessionStorage.removeItem(ADMIN_VERIFIED_MAP_KEY);
+      sessionStorage.removeItem(ADMIN_SETUP_MAP_KEY);
     } catch {
       // ignore
     }
     showAdminPairings = false;
     switchAdminTab('participants');
     closeGodMode();
-    showToast('Admin Panel ve God Mode kilitlendi.', 'info');
+    showToast('Admin Panel kilitlendi — tekrar açmak için admin yüz doğrulaması gerekir.', 'info');
   }
 
   function handleKonamiInput(rawKey) {
@@ -2522,8 +2676,7 @@
           unlockGodMode();
         }
       } else {
-        showToast('Admin Panel aktif', 'success');
-        openGodMode();
+        requestAdminAccess();
       }
     }
   }
@@ -2536,8 +2689,34 @@
     renderGodTab();
   }
 
+  function updateAdminRequirementBar() {
+    const bar = $('adminRequirementBar');
+    const txt = $('adminRequirementText');
+    if (!bar || !txt) return;
+    const iconEl = bar.querySelector('i');
+    const admins = getGroupAdmins();
+    const enrolledAdmins = getEnrolledAdmins();
+
+    if (admins.length === 0) {
+      bar.classList.remove('is-ok');
+      if (iconEl) iconEl.className = 'ph ph-shield-warning';
+      txt.textContent = 'Zorunlu: En az 1 katılımcıyı "Admin yap" ile işaretle ve yüz imzasını ekle. Sonra panele yalnızca o kişi(ler) girebilir.';
+    } else if (enrolledAdmins.length === 0) {
+      bar.classList.remove('is-ok');
+      if (iconEl) iconEl.className = 'ph ph-shield-warning';
+      const names = admins.map((a) => a.name.trim() || 'İsimsiz').join(', ');
+      txt.textContent = `Admin seçildi (${names}) — Kilit için en az birinin yüz imzasını (Fotoğraf / Kamera) eklemelisin.`;
+    } else {
+      bar.classList.add('is-ok');
+      if (iconEl) iconEl.className = 'ph ph-shield-check';
+      const names = enrolledAdmins.map((a) => a.name.trim() || 'Admin').join(', ');
+      txt.textContent = `Grup Admini kilitli: ${names} — Admin paneline yalnızca bu yüz(ler) erişebilir.`;
+    }
+  }
+
   function renderParticipantsTab() {
     $('createFourTemplateBtn').classList.toggle('hidden', state.participants.length > 0);
+    updateAdminRequirementBar();
     const list = $('participantList');
     list.innerHTML = '';
 
@@ -2560,6 +2739,8 @@
       nameInput.addEventListener('input', (e) => {
         p.name = e.target.value;
         saveLocalDraft();
+        updateAdminRequirementBar();
+        syncAdminTierUI();
         renderDrawTab();
         renderGodTab();
       });
@@ -2614,12 +2795,31 @@
       ideaPill.textContent = submitted ? 'Fikir gönderdi' : 'Fikir bekleniyor';
 
       pillsWrap.append(vecPill);
+      if (p.isAdmin) {
+        const adminPill = document.createElement('span');
+        adminPill.className = 'admin-role-pill';
+        adminPill.innerHTML = '<i class="ph ph-shield-check" aria-hidden="true"></i><span>Admin</span>';
+        pillsWrap.append(adminPill);
+      }
       if (getDrawMode() === 'pool') {
         pillsWrap.append(ideaPill);
       }
 
       const actions = document.createElement('div');
       actions.className = 'p-actions';
+
+      const adminBtn = document.createElement('button');
+      adminBtn.type = 'button';
+      adminBtn.className = 'btn-outline btn-admin-toggle' + (p.isAdmin ? ' is-admin' : '');
+      adminBtn.innerHTML = p.isAdmin
+        ? '<i class="ph ph-shield-check" aria-hidden="true"></i><span>Admin</span>'
+        : '<i class="ph ph-shield" aria-hidden="true"></i><span>Admin yap</span>';
+      adminBtn.addEventListener('click', () => {
+        p.isAdmin = !p.isAdmin;
+        saveLocalDraft();
+        renderParticipantsTab();
+        syncAdminTierUI();
+      });
 
       const uploadLabel = document.createElement('label');
       uploadLabel.className = 'btn-brass-sm file-btn';
@@ -2683,7 +2883,7 @@
       camBtn.textContent = 'Kamera';
       camBtn.addEventListener('click', () => openEnrollCam(p));
 
-      actions.append(uploadLabel, camBtn);
+      actions.append(adminBtn, uploadLabel, camBtn);
 
       if (submitted && getDrawMode() === 'pool') {
         const resetIdeasBtn = document.createElement('button');
@@ -2848,7 +3048,9 @@
     const badge = $('drawStatusBadge');
     const clearBtn = $('clearDrawBtn');
     const pushBtn = $('pushConfigBtn');
+    const pushInfoWrap = $('pushConfigInfoWrap');
     if (pushBtn) pushBtn.classList.toggle('hidden', !CloudSync.isEnabled());
+    if (pushInfoWrap) pushInfoWrap.classList.toggle('hidden', !CloudSync.isEnabled());
     updatePoolCountNote();
 
     if (pairings && state.participants.length >= 2) {
@@ -2872,6 +3074,293 @@
     if (val <= 0.46) desc = 'Çok sıkı';
     else if (val >= 0.56) desc = 'Esnek';
     $('thresholdValueLabel').textContent = `${val.toFixed(2)} (${desc})`;
+  }
+
+  function computeDrawCycles(participants, pairings) {
+    const byId = new Map(participants.map((p) => [p.id, p]));
+    const visited = new Set();
+    const cycles = [];
+    for (const p of participants) {
+      if (visited.has(p.id)) continue;
+      const entry = getPairingEntry(pairings, p.id);
+      if (!entry) continue;
+      const cycle = [];
+      let currId = p.id;
+      const localSeen = new Set();
+      while (currId && !localSeen.has(currId) && !visited.has(currId)) {
+        localSeen.add(currId);
+        const e = getPairingEntry(pairings, currId);
+        if (!e) break;
+        cycle.push({
+          giver: byId.get(currId) || { id: currId, name: '?' },
+          receiverId: e.receiverId,
+          receiver: byId.get(e.receiverId) || { id: e.receiverId, name: '?' },
+          gift: e.gift || ''
+        });
+        currId = e.receiverId;
+      }
+      cycle.forEach((step) => visited.add(step.giver.id));
+      if (cycle.length > 0) cycles.push(cycle);
+    }
+    return cycles;
+  }
+
+  function getInitials(name) {
+    const parts = String(name || '?').trim().split(/\s+/).filter(Boolean);
+    if (parts.length === 0) return '?';
+    if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+    return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+  }
+
+  function buildDrawSchemaCard(participants, pairings) {
+    const cycles = computeDrawCycles(participants, pairings);
+    const totalEdges = cycles.reduce((sum, c) => sum + c.length, 0);
+
+    const card = document.createElement('div');
+    card.className = 'draw-schema-card';
+
+    const head = document.createElement('div');
+    head.className = 'draw-schema-head';
+
+    const title = document.createElement('div');
+    title.className = 'draw-schema-title';
+    title.innerHTML = '<i class="ph ph-graph" aria-hidden="true"></i><span>Kura Akış Şeması</span>';
+
+    const meta = document.createElement('span');
+    meta.className = 'draw-schema-meta mono-num';
+    meta.textContent = `${cycles.length} Döngü • ${totalEdges} Eşleşme`;
+    head.append(title, meta);
+
+    const canvasWrap = document.createElement('div');
+    canvasWrap.className = 'draw-schema-canvas';
+
+    const cols = cycles.length <= 1 ? 1 : 2;
+    const rows = Math.max(1, Math.ceil(cycles.length / cols));
+    const cellW = 310;
+    const cellH = 266;
+    const svgW = cols * cellW;
+    const svgH = rows * cellH;
+
+    const svgNS = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(svgNS, 'svg');
+    svg.setAttribute('class', 'draw-schema-svg');
+    svg.setAttribute('viewBox', `0 0 ${svgW} ${svgH}`);
+    svg.setAttribute('role', 'img');
+    svg.setAttribute('aria-label', 'Kura döngü akış şeması');
+
+    const defs = document.createElementNS(svgNS, 'defs');
+    [
+      ['drawArrowIdle', 'var(--border-strong)'],
+      ['drawArrowOut', 'var(--accent)'],
+      ['drawArrowIn', 'var(--success)']
+    ].forEach(([markerId, colorVal]) => {
+      const marker = document.createElementNS(svgNS, 'marker');
+      marker.setAttribute('id', markerId);
+      marker.setAttribute('viewBox', '0 0 10 10');
+      marker.setAttribute('refX', '8.2');
+      marker.setAttribute('refY', '5');
+      marker.setAttribute('markerWidth', '6.5');
+      marker.setAttribute('markerHeight', '6.5');
+      marker.setAttribute('orient', 'auto-start-reverse');
+      const poly = document.createElementNS(svgNS, 'polygon');
+      poly.setAttribute('points', '0,1.5 9,5 0,8.5 1.8,5');
+      poly.setAttribute('fill', colorVal);
+      marker.appendChild(poly);
+      defs.appendChild(marker);
+    });
+    svg.appendChild(defs);
+
+    const nodeEls = [];
+    const edgeEls = [];
+    const edgeByGiver = new Map();
+    const edgeByReceiver = new Map();
+
+    cycles.forEach((cycle, cIdx) => {
+      const col = cIdx % cols;
+      const row = Math.floor(cIdx / cols);
+      const cx = col * cellW + cellW / 2;
+      const cy = row * cellH + cellH / 2 + 8;
+
+      if (cycles.length > 1) {
+        const cLabel = document.createElementNS(svgNS, 'text');
+        cLabel.setAttribute('x', String(cx));
+        cLabel.setAttribute('y', String(row * cellH + 20));
+        cLabel.setAttribute('text-anchor', 'middle');
+        cLabel.setAttribute('class', 'schema-cycle-title');
+        cLabel.textContent = `${cIdx + 1}. Döngü (${cycle.length} kişi)`;
+        svg.appendChild(cLabel);
+      }
+
+      const nodeR = cycle.length > 6 ? 19 : 22;
+      const positions = new Map();
+      if (cycle.length === 1) {
+        positions.set(cycle[0].giver.id, { x: cx, y: cy });
+      } else if (cycle.length === 2) {
+        positions.set(cycle[0].giver.id, { x: cx - 78, y: cy });
+        positions.set(cycle[1].giver.id, { x: cx + 78, y: cy });
+      } else {
+        const radius = Math.min(92, 56 + cycle.length * 6);
+        cycle.forEach((step, idx) => {
+          const theta = -Math.PI / 2 + (idx * 2 * Math.PI) / cycle.length;
+          positions.set(step.giver.id, {
+            x: cx + radius * Math.cos(theta),
+            y: cy + radius * Math.sin(theta)
+          });
+        });
+      }
+
+      cycle.forEach((step) => {
+        const p1 = positions.get(step.giver.id);
+        const p2 = positions.get(step.receiverId);
+        if (!p1 || !p2) return;
+        const dx = p2.x - p1.x;
+        const dy = p2.y - p1.y;
+        const dist = Math.max(1, Math.hypot(dx, dy));
+        const ux = dx / dist;
+        const uy = dy / dist;
+        const x1 = p1.x + ux * (nodeR + 3);
+        const y1 = p1.y + uy * (nodeR + 3);
+        const x2 = p2.x - ux * (nodeR + 6);
+        const y2 = p2.y - uy * (nodeR + 6);
+        const mx = (x1 + x2) / 2;
+        const my = (y1 + y2) / 2;
+        const nx = -dy / dist;
+        const ny = dx / dist;
+        const curve = cycle.length === 2 ? -50 : 18;
+        const qx = mx + nx * curve;
+        const qy = my + ny * curve;
+
+        const path = document.createElementNS(svgNS, 'path');
+        path.setAttribute('d', `M ${x1.toFixed(1)} ${y1.toFixed(1)} Q ${qx.toFixed(1)} ${qy.toFixed(1)} ${x2.toFixed(1)} ${y2.toFixed(1)}`);
+        path.setAttribute('class', 'schema-edge');
+        path.setAttribute('marker-end', 'url(#drawArrowIdle)');
+        svg.appendChild(path);
+
+        let giftLabel = null;
+        if (step.gift && participants.length <= 8) {
+          const lx = 0.25 * x1 + 0.5 * qx + 0.25 * x2;
+          const ly = 0.25 * y1 + 0.5 * qy + 0.25 * y2 - 5;
+          giftLabel = document.createElementNS(svgNS, 'text');
+          giftLabel.setAttribute('x', lx.toFixed(1));
+          giftLabel.setAttribute('y', ly.toFixed(1));
+          giftLabel.setAttribute('text-anchor', 'middle');
+          giftLabel.setAttribute('class', 'schema-gift-tag');
+          const cleanGift = step.gift.trim();
+          giftLabel.textContent = cleanGift.length > 14 ? `${cleanGift.slice(0, 13)}…` : cleanGift;
+          svg.appendChild(giftLabel);
+        }
+
+        const edgeRecord = {
+          giverId: step.giver.id,
+          receiverId: step.receiverId,
+          step,
+          path,
+          giftLabel
+        };
+        edgeEls.push(edgeRecord);
+        edgeByGiver.set(step.giver.id, edgeRecord);
+        edgeByReceiver.set(step.receiverId, edgeRecord);
+      });
+
+      cycle.forEach((step) => {
+        const pos = positions.get(step.giver.id);
+        if (!pos) return;
+        const g = document.createElementNS(svgNS, 'g');
+        g.setAttribute('class', 'schema-node' + (step.giver.isAdmin ? ' is-admin' : ''));
+        g.setAttribute('tabindex', '0');
+
+        const circle = document.createElementNS(svgNS, 'circle');
+        circle.setAttribute('cx', pos.x.toFixed(1));
+        circle.setAttribute('cy', pos.y.toFixed(1));
+        circle.setAttribute('r', String(nodeR));
+        circle.setAttribute('class', 'schema-node-ring');
+
+        const initText = document.createElementNS(svgNS, 'text');
+        initText.setAttribute('x', pos.x.toFixed(1));
+        initText.setAttribute('y', pos.y.toFixed(1));
+        initText.setAttribute('class', 'schema-node-initials');
+        initText.textContent = getInitials(step.giver.name);
+
+        const nameLabel = document.createElementNS(svgNS, 'text');
+        nameLabel.setAttribute('x', pos.x.toFixed(1));
+        nameLabel.setAttribute('y', (pos.y + nodeR + 14).toFixed(1));
+        nameLabel.setAttribute('class', 'schema-node-label');
+        const fullName = String(step.giver.name || '?').trim();
+        nameLabel.textContent = fullName.length > 13 ? `${fullName.slice(0, 12)}…` : fullName;
+
+        g.append(circle, initText, nameLabel);
+        svg.appendChild(g);
+        nodeEls.push({ id: step.giver.id, step, el: g });
+      });
+    });
+
+    const detailBar = document.createElement('div');
+    detailBar.className = 'draw-schema-detail';
+    detailBar.textContent = 'Detay için şemadaki bir kişinin üzerine gel veya dokun.';
+
+    function focusNode(giverId) {
+      const outEdge = edgeByGiver.get(giverId);
+      const inEdge = edgeByReceiver.get(giverId);
+
+      nodeEls.forEach((n) => {
+        n.el.classList.toggle('is-active', n.id === giverId);
+        n.el.classList.toggle('is-target', Boolean(outEdge && n.id === outEdge.receiverId));
+      });
+
+      edgeEls.forEach((e) => {
+        const isOut = outEdge === e;
+        const isIn = inEdge === e;
+        e.path.classList.toggle('is-out', isOut);
+        e.path.classList.toggle('is-in', isIn);
+        e.path.classList.toggle('is-dim', Boolean(giverId) && !isOut && !isIn);
+        e.path.setAttribute(
+          'marker-end',
+          isOut ? 'url(#drawArrowOut)' : isIn ? 'url(#drawArrowIn)' : 'url(#drawArrowIdle)'
+        );
+        if (e.giftLabel) e.giftLabel.classList.toggle('is-out', isOut);
+      });
+
+      if (!outEdge) {
+        detailBar.textContent = 'Detay için şemadaki bir kişinin üzerine gel veya dokun.';
+        return;
+      }
+
+      detailBar.innerHTML = '';
+      const giverStrong = document.createElement('strong');
+      giverStrong.textContent = outEdge.step.giver.name || '?';
+      const outSpan = document.createElement('span');
+      outSpan.className = 'detail-accent';
+      outSpan.textContent = `→ ${outEdge.step.receiver.name || '?'}`;
+      detailBar.append(giverStrong, outSpan);
+
+      if (outEdge.step.gift) {
+        const giftSpan = document.createElement('span');
+        giftSpan.textContent = `Hediye: ${outEdge.step.gift}`;
+        detailBar.append(giftSpan);
+      }
+
+      if (inEdge) {
+        const inSpan = document.createElement('span');
+        inSpan.className = 'detail-in';
+        inSpan.textContent = `Kendisine alan: ${inEdge.step.giver.name || '?'}`;
+        detailBar.append(inSpan);
+      }
+    }
+
+    nodeEls.forEach((n) => {
+      n.el.addEventListener('pointerenter', () => focusNode(n.id));
+      n.el.addEventListener('focus', () => focusNode(n.id));
+      n.el.addEventListener('click', (e) => {
+        e.stopPropagation();
+        focusNode(n.id);
+      });
+    });
+
+    svg.addEventListener('pointerleave', () => focusNode(null));
+
+    canvasWrap.appendChild(svg);
+    card.append(head, canvasWrap, detailBar);
+    return { card, cycles };
   }
 
   function renderGodTab() {
@@ -2922,13 +3411,19 @@
     const pairings = decodeDraw(state.draw);
     const revealBtn = $('toggleRevealPairingsBtn');
     const pairingsBox = $('secretPairingsBox');
+    const godMeta = $('godDrawMetaText');
     if (pairings && state.participants.length >= 2) {
+      const schemaObj = buildDrawSchemaCard(state.participants, pairings);
+      if (godMeta) {
+        godMeta.textContent = `${schemaObj.cycles.length} döngüde ${state.participants.length} kişi eşleştirildi.`;
+      }
       revealBtn.classList.remove('hidden');
-      revealBtn.textContent = showAdminPairings ? 'Eşleşmeleri gizle' : 'Eşleşmeleri göster';
+      revealBtn.textContent = showAdminPairings ? 'Şemayı ve eşleşmeleri gizle' : 'Şemayı ve eşleşmeleri göster';
       pairingsBox.classList.toggle('hidden', !showAdminPairings);
 
       pairingsBox.innerHTML = '';
       if (showAdminPairings) {
+        pairingsBox.appendChild(schemaObj.card);
         state.participants.forEach((giver) => {
           const entry = getPairingEntry(pairings, giver.id);
           const rec = entry ? state.participants.find((x) => x.id === entry.receiverId) : null;
@@ -2949,6 +3444,9 @@
         });
       }
     } else {
+      if (godMeta) {
+        godMeta.textContent = 'Kura çekildiğinde tüm akış şeması ve eşleşmeler burada görünür.';
+      }
       revealBtn.classList.add('hidden');
       pairingsBox.classList.add('hidden');
       showAdminPairings = false;
@@ -3093,11 +3591,26 @@
   // ==================== EVENT BINDINGS ====================
   function bindEvents() {
     $('soundToggle').addEventListener('click', () => SoundEngine.toggleMute());
-    $('godReopenBtn').addEventListener('click', openGodMode);
+    $('godReopenBtn').addEventListener('click', requestAdminAccess);
     $('lockGodModeBtn').addEventListener('click', lockGodMode);
     $('groupSwitcherBtn').addEventListener('click', openGroupModal);
     $('openGroupJoinBtn').addEventListener('click', openGroupModal);
     $('closeGroupModalBtn').addEventListener('click', () => $('groupModal').classList.add('hidden'));
+    $('openAdminAccessBtn')?.addEventListener('click', () => {
+      $('groupModal').classList.add('hidden');
+      requestAdminAccess();
+    });
+
+    $('pushConfigInfoBtn')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      $('pushConfigInfoWrap')?.classList.toggle('is-open');
+    });
+    document.addEventListener('click', (e) => {
+      const wrap = $('pushConfigInfoWrap');
+      if (wrap && !wrap.contains(e.target)) {
+        wrap.classList.remove('is-open');
+      }
+    });
 
     $('joinGroupForm').addEventListener('submit', async (e) => {
       e.preventDefault();
@@ -3314,23 +3827,48 @@
       const nameVal = $('newGroupNameInput').value.trim();
       if (!nameVal) {
         showToast('Yeni grup için bir ad gir.', 'error');
+        $('newGroupNameInput')?.focus();
         return;
       }
+      const adminRaw = $('newGroupAdminsInput')?.value.trim() || '';
+      const adminNames = adminRaw
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean);
+      if (adminNames.length === 0) {
+        showToast('Zorunlu: En az 1 admin adı gir (birden fazla için virgülle ayır).', 'error');
+        $('newGroupAdminsInput')?.focus();
+        return;
+      }
+
       const newId = makeGroupId(nameVal);
       if (groupRegistry.groups[newId]) {
         showToast('Aynı kod oluştu, tekrar dene.', 'error');
         return;
       }
       $('newGroupNameInput').value = '';
+      if ($('newGroupAdminsInput')) $('newGroupAdminsInput').value = '';
       await switchToGroup(newId, { roleHint: 'admin', createIfMissing: true });
+      markGroupInSetupSession(newId);
       state.event.title = nameVal;
+      state.participants = adminNames.map((adminName) => ({
+        id: makeId(),
+        name: adminName,
+        hint: 'Grup Admini',
+        ideas: ['', '', ''],
+        ideasSubmitted: false,
+        ideasSubmittedAt: null,
+        isAdmin: true,
+        descriptors: []
+      }));
+      state.draw = null;
       saveLocalDraft();
       if (CloudSync.isEnabled()) {
         await CloudSync.pushConfig(newId);
       }
       renderGodMode();
       switchAdminTab('participants');
-      showToast(`"${state.event.title}" grubu oluşturuldu!`, 'success');
+      showToast(`"${state.event.title}" oluşturuldu — şimdi admin yüz imzasını ve diğer kişileri ekle.`, 'success');
     });
 
     $('createFourTemplateBtn').addEventListener('click', () => {
@@ -3342,6 +3880,7 @@
           ideas: ['', '', ''],
           ideasSubmitted: false,
           ideasSubmittedAt: null,
+          isAdmin: false,
           descriptors: []
         });
       });
@@ -3358,6 +3897,7 @@
         ideas: ['', '', ''],
         ideasSubmitted: false,
         ideasSubmittedAt: null,
+        isAdmin: false,
         descriptors: []
       });
       state.draw = null;
@@ -3417,6 +3957,7 @@
     });
 
     $('pushConfigBtn').addEventListener('click', async () => {
+      if (!validateAdminSetupBeforePublish()) return;
       state.settings.syncUrl = sanitizeSyncUrl($('cfgSyncUrl').value);
       saveLocalDraft();
       if (!CloudSync.isEnabled()) {
@@ -3452,6 +3993,7 @@
 
     $('runDrawBtn').addEventListener('click', async () => {
       try {
+        if (!validateAdminSetupBeforePublish()) return;
         const missingName = state.participants.some((p) => !p.name.trim());
         if (missingName) {
           showToast('Tüm katılımcıların ismini doldurmalısın.', 'error');

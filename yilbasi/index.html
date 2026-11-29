@@ -28,11 +28,11 @@
   <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;600;700&family=Fraunces:ital,opsz,wght@0,9..144,400..600;1,9..144,400..600&family=JetBrains+Mono:wght@400;500;600&family=Outfit:wght@300;400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@phosphor-icons/web@2.1.1/src/regular/style.css">
 
-  <link rel="stylesheet" href="/yilbasi/style.css?v=14">
+  <link rel="stylesheet" href="/yilbasi/style.css?v=15">
   <script defer src="https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/gsap.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.3/dist/confetti.browser.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.14/dist/face-api.js"></script>
-  <script defer src="/yilbasi/app.js?v=14"></script>
+  <script defer src="/yilbasi/app.js?v=15"></script>
 </head>
 <body>
   <div class="page-decor" aria-hidden="true">
@@ -414,6 +414,11 @@
             </div>
           </div>
 
+          <div id="adminRequirementBar" class="admin-req-bar">
+            <i class="ph ph-shield-warning" aria-hidden="true"></i>
+            <span id="adminRequirementText">Zorunlu: En az 1 katılımcıyı Admin olarak işaretle ve yüz imzasını ekle.</span>
+          </div>
+
           <div id="participantList" class="participant-list"></div>
         </section>
 
@@ -523,7 +528,18 @@
                 <div id="poolCountNote" class="muted-sm"></div>
               </div>
               <div class="draw-btns">
-                <button type="button" id="pushConfigBtn" class="btn-outline">Buluta yayınla</button>
+                <div class="push-config-wrap">
+                  <button type="button" id="pushConfigBtn" class="btn-outline">Buluta yayınla</button>
+                  <span id="pushConfigInfoWrap" class="info-tip-wrap hidden">
+                    <button type="button" id="pushConfigInfoBtn" class="info-tip-btn" aria-label="Buluta yayınla nedir?" aria-describedby="pushConfigTooltip">
+                      <i class="ph ph-info" aria-hidden="true"></i>
+                    </button>
+                    <span id="pushConfigTooltip" class="info-tip-popover" role="tooltip">
+                      <strong>Buluta yayınla ne işe yarar?</strong>
+                      Katılımcı, yüz imzası, admin seçimi, tema veya çekiliş modunu değiştirdiğinde diğer telefonların görebilmesi için buraya bas. (Kura çekimi, sıfırlama ve gönderilen fikirler otomatik buluta gider.)
+                    </span>
+                  </span>
+                </div>
                 <button type="button" id="runDrawBtn" class="btn-brass-sm">Gizli kura çek</button>
                 <button type="button" id="clearDrawBtn" class="btn-danger-ghost hidden">Sıfırla</button>
               </div>
@@ -552,9 +568,11 @@
           <div class="god-section">
             <div class="section-head">
               <h3>Yeni Grup Oluştur</h3>
+              <span class="muted-sm">En az 1 admin adı girmek zorunludur</span>
             </div>
             <div class="new-group-row">
               <input id="newGroupNameInput" type="text" maxlength="40" placeholder="Grup adı (Örn: Ofis 2027)">
+              <input id="newGroupAdminsInput" type="text" maxlength="100" placeholder="Admin(ler): Eren veya Eren, Ayşe (Zorunlu)">
               <button type="button" id="createGroupBtn" class="btn-brass-sm">+ Oluştur</button>
             </div>
           </div>
@@ -593,11 +611,11 @@
           <div class="god-section" style="margin-top: 0; padding-top: 0; border-top: none;">
             <div class="draw-status-row">
               <div>
-                <div class="draw-status-title">Gizli Eşleşmeler (God Mode)</div>
-                <div class="muted-sm">Yalnızca ikinci gizli kod ile erişilebilir.</div>
+                <div class="draw-status-title">Kura Şeması ve Gizli Eşleşmeler</div>
+                <div id="godDrawMetaText" class="muted-sm">Yalnızca ikinci gizli kod ile erişilebilir.</div>
               </div>
               <div class="draw-btns">
-                <button type="button" id="toggleRevealPairingsBtn" class="btn-outline hidden">Eşleşmeleri göster</button>
+                <button type="button" id="toggleRevealPairingsBtn" class="btn-outline hidden">Şemayı ve eşleşmeleri göster</button>
               </div>
             </div>
             <div id="secretPairingsBox" class="secret-pairings hidden"></div>
@@ -667,6 +685,12 @@
       <div class="group-modal-section">
         <span class="muted-sm">Kayıtlı Gruplar</span>
         <div id="myGroupsList" class="group-list"></div>
+      </div>
+      <div class="group-modal-footer">
+        <button type="button" id="openAdminAccessBtn" class="btn-outline">
+          <i class="ph ph-shield-check" aria-hidden="true"></i>
+          <span>Yönetici Girişi (Yüz Doğrulama)</span>
+        </button>
       </div>
     </div>
   </div>
