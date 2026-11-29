@@ -2748,6 +2748,34 @@ body {
   color: var(--accent);
 }
 
+.btn-hold-draw {
+  position: relative;
+  overflow: hidden;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: manipulation;
+}
+
+.btn-hold-draw .hold-fill {
+  position: absolute;
+  inset: 0;
+  background: rgba(255, 255, 255, 0.28);
+  transform: scaleX(0);
+  transform-origin: left center;
+  transition: transform 0.14s ease-out;
+  pointer-events: none;
+}
+
+.btn-hold-draw.is-holding .hold-fill {
+  transform: scaleX(1);
+  transition: transform 1.05s linear;
+}
+
+.btn-hold-draw .hold-label {
+  position: relative;
+  z-index: 1;
+}
+
 .group-modal-footer {
   margin-top: 16px;
   padding-top: 14px;

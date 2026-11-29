@@ -75,6 +75,7 @@
   let revealTimeline = null;
   let envelopeTimeline = null;
   let activeParticipantId = null;
+  let drawIsLocalPreview = false;
   let isIdeaSubmitting = false;
   let islandResetTimer = null;
   let scrambleTimer = null;
@@ -963,7 +964,7 @@
           }
         });
 
-        if (remote.draw !== undefined || (remote.config && typeof remote.config === 'object')) {
+        if (!drawIsLocalPreview && (remote.draw !== undefined || (remote.config && typeof remote.config === 'object'))) {
           const nextDraw = remote.draw && remote.draw.payload ? remote.draw : null;
           if (JSON.stringify(state.draw) !== JSON.stringify(nextDraw)) {
             state.draw = nextDraw;
@@ -1116,7 +1117,7 @@
       state.participants.length >= 2 &&
       state.participants.every((p) => Boolean(getPairingEntry(pairings, p.id))) &&
       enrolledCount >= 2;
-    if (isDrawValid) return 'draw-ready';
+    if (isDrawValid && !drawIsLocalPreview) return 'draw-ready';
     if (getDrawMode() === 'pool' && state.participants.length >= 2 && enrolledCount >= 2) return 'collect-ideas';
     return 'setup';
   }
@@ -2334,6 +2335,7 @@
     if (pendingSyncGroupId === prevGroupId && prevGroupId !== cleanId) {
       await flushConfigSync(prevGroupId);
     }
+    drawIsLocalPreview = false;
     const prevState = cloneState(state);
     const prevLocalDraft = isLocalDraft;
 
@@ -2639,6 +2641,7 @@
       // ignore
     }
     syncAdminTierUI();
+    renderDrawTab();
     renderGodTab();
     switchAdminTab('god');
     showToast('God Mode aktif — gizli kontroller açıldı.', 'success');
@@ -2679,6 +2682,7 @@
       // ignore
     }
     showAdminPairings = false;
+    drawIsLocalPreview = false;
     switchAdminTab('participants');
     closeGodMode();
     showToast('Admin Panel kilitlendi — tekrar açmak için admin yüz doğrulaması gerekir.', 'info');
@@ -2746,6 +2750,7 @@
     });
 
     if (targetGroupId === activeGroupId) {
+      drawIsLocalPreview = false;
       state = fresh;
       isLocalDraft = false;
       saveLocalDraft({ skipCloudSync: true });
@@ -2839,6 +2844,7 @@
         state.participants = state.participants.filter((item) => item.id !== p.id);
         state.exclusions = state.exclusions.filter((pair) => pair[0] !== p.id && pair[1] !== p.id);
         state.draw = null;
+        drawIsLocalPreview = false;
         saveLocalDraft();
         renderGodMode();
       });
@@ -3127,25 +3133,41 @@
     const pairings = decodeDraw(state.draw);
     const badge = $('drawStatusBadge');
     const clearBtn = $('clearDrawBtn');
+    const runLabel = $('runDrawBtnLabel');
     const pushBtn = $('pushConfigBtn');
     const pushInfoWrap = $('pushConfigInfoWrap');
     if (pushBtn) pushBtn.classList.toggle('hidden', !CloudSync.isEnabled());
     if (pushInfoWrap) pushInfoWrap.classList.toggle('hidden', !CloudSync.isEnabled());
     updatePoolCountNote();
+    if (isGodUnlocked()) {
+      const noteEl = $('poolCountNote');
+      if (noteEl) {
+        const prefix = noteEl.textContent ? `${noteEl.textContent} • ` : '';
+        noteEl.textContent = `${prefix}God Mode: Kısa tıkla taslak çek, basılı tutarak yayınla.`;
+      }
+    }
 
-    if (pairings && state.participants.length >= 2) {
+    if (pairings && state.participants.length >= 2 && drawIsLocalPreview) {
+      badge.textContent = `Taslak kura hazır (${Object.keys(pairings).length} kişi) — buluta yayınlanmadı`;
+      badge.classList.remove('ready');
+      clearBtn?.classList.remove('hidden');
+      if (runLabel) runLabel.textContent = 'Mevcut kurayı yayınla (Basılı tut)';
+    } else if (pairings && state.participants.length >= 2) {
       badge.textContent = `Adil kura hazır — ${Object.keys(pairings).length} kişi eşleştirildi (gizli)`;
       badge.classList.add('ready');
       clearBtn?.classList.remove('hidden');
+      if (runLabel) runLabel.textContent = 'Yeniden kura çek (Basılı tut)';
     } else if (activeMode === 'pool' && state.participants.filter((p) => Array.isArray(p.descriptors) && p.descriptors.length > 0).length >= 2) {
       const submittedCount = state.participants.filter((p) => p.ideasSubmitted).length;
       badge.textContent = `1. Aşama Aktif — Fikirler Toplanıyor (${submittedCount}/${state.participants.length})`;
       badge.classList.add('ready');
       clearBtn?.classList.add('hidden');
+      if (runLabel) runLabel.textContent = 'Gizli kura çek (Basılı tut)';
     } else {
       badge.textContent = 'Henüz kura çekilmedi';
       badge.classList.remove('ready');
       clearBtn?.classList.add('hidden');
+      if (runLabel) runLabel.textContent = 'Gizli kura çek (Basılı tut)';
     }
   }
 
@@ -4259,42 +4281,68 @@
       renderGodMode();
     });
 
-    $('runDrawBtn').addEventListener('click', async () => {
+    async function executeDrawAction({ publish }) {
       try {
-        if (!validateAdminSetupBeforePublish()) return;
+        if (publish && !validateAdminSetupBeforePublish()) return;
         const missingName = state.participants.some((p) => !p.name.trim());
         if (missingName) {
           showToast('Tüm katılımcıların ismini doldurmalısın.', 'error');
           return;
         }
+        if (state.participants.length < 2) {
+          showToast('Kura çekmek için en az 2 katılımcı gerekir.', 'error');
+          return;
+        }
         const usePool = getDrawMode() === 'pool';
         const sharedPool = usePool ? shuffleArray(getSharedGiftPool()) : [];
-        if (usePool && sharedPool.length === 0) {
+        if (publish && usePool && sharedPool.length === 0) {
           showToast('Ortak Hediye Havuzu modunda önce katılımcılar fikir göndermeli. Havuzsuz çekiliş için Klasik Kura modunu seçebilirsin.', 'error');
           return;
         }
-        if (usePool) {
+        if (publish && usePool) {
           const submittedCount = state.participants.filter((p) => p.ideasSubmitted).length;
           if (submittedCount < state.participants.length) {
             const proceed = window.confirm(
-              `Şu ana kadar ${submittedCount}/${state.participants.length} kişi hediye fikri gönderdi (${sharedPool.length} fikir). Yine de 2. aşamaya geçip kurayı çekmek istiyor musun?`
+              `Şu ana kadar ${submittedCount}/${state.participants.length} kişi hediye fikri gönderdi (${sharedPool.length} fikir). Yine de 2. aşamaya geçip kurayı yayınlamak istiyor musun?`
             );
             if (!proceed) return;
           }
         }
-        const receiverMap = generateDerangement(state.participants, state.exclusions);
-        const giversShuffled = shuffleArray(state.participants);
-        const pairings = {};
-        giversShuffled.forEach((giver, idx) => {
-          pairings[giver.id] = {
-            receiverId: receiverMap[giver.id],
-            gift: usePool ? (sharedPool[idx] || '') : ''
-          };
-        });
-        state.draw = encodeDraw(pairings);
-        showAdminPairings = false;
-        saveLocalDraft();
-        if (CloudSync.isEnabled()) {
+
+        let finalPairings = null;
+        if (publish && drawIsLocalPreview) {
+          const existingPreview = decodeDraw(state.draw);
+          if (existingPreview && Object.keys(existingPreview).length >= state.participants.length) {
+            finalPairings = existingPreview;
+            if (usePool && sharedPool.length > 0) {
+              const giversShuffled = shuffleArray(state.participants);
+              giversShuffled.forEach((giver, idx) => {
+                if (finalPairings[giver.id] && !finalPairings[giver.id].gift) {
+                  finalPairings[giver.id].gift = sharedPool[idx] || '';
+                }
+              });
+            }
+          }
+        }
+
+        if (!finalPairings) {
+          const receiverMap = generateDerangement(state.participants, state.exclusions);
+          const giversShuffled = shuffleArray(state.participants);
+          finalPairings = {};
+          giversShuffled.forEach((giver, idx) => {
+            finalPairings[giver.id] = {
+              receiverId: receiverMap[giver.id],
+              gift: usePool ? (sharedPool[idx] || '') : ''
+            };
+          });
+        }
+
+        state.draw = encodeDraw(finalPairings);
+        drawIsLocalPreview = !publish;
+        showAdminPairings = !publish;
+        saveLocalDraft({ skipCloudSync: !publish });
+
+        if (publish && CloudSync.isEnabled()) {
           await CloudSync.pushConfig();
           const pushRes = await CloudSync.pushDraw(state.draw);
           if (!pushRes.ok) {
@@ -4302,22 +4350,85 @@
           }
         }
         renderGodMode();
-        showToast(
-          sharedPool.length > 0
-            ? `Adil kura ve ${sharedPool.length} hediyelik havuz eşleşmesi çekildi.`
-            : 'Adil kura başarıyla çekildi.',
-          'success'
-        );
+        if (!publish) {
+          showToast('Önizleme kurası çekildi (yayınlanmadı) — God Mode şemasından inceleyebilirsin.', 'info');
+        } else {
+          showToast(
+            sharedPool.length > 0
+              ? `Adil kura ve ${sharedPool.length} hediyelik havuz eşleşmesi yayınlandı.`
+              : 'Adil kura başarıyla yayınlandı.',
+            'success'
+          );
+        }
       } catch (err) {
         showToast(err.message, 'error');
+      }
+    }
+
+    const HOLD_DRAW_MS = 1050;
+    const runDrawBtn = $('runDrawBtn');
+    let drawHoldTimer = null;
+    let drawPointerActive = false;
+    let drawHoldDone = false;
+
+    function cancelDrawHold() {
+      drawPointerActive = false;
+      clearTimeout(drawHoldTimer);
+      drawHoldTimer = null;
+      runDrawBtn.classList.remove('is-holding');
+    }
+
+    runDrawBtn.addEventListener('pointerdown', (e) => {
+      if (e.button && e.button !== 0) return;
+      if (runDrawBtn.disabled) return;
+      drawPointerActive = true;
+      drawHoldDone = false;
+      runDrawBtn.classList.add('is-holding');
+      clearTimeout(drawHoldTimer);
+      drawHoldTimer = setTimeout(() => {
+        if (!drawPointerActive) return;
+        drawHoldDone = true;
+        cancelDrawHold();
+        SoundEngine.tick();
+        executeDrawAction({ publish: true });
+      }, HOLD_DRAW_MS);
+    });
+
+    runDrawBtn.addEventListener('pointerup', () => {
+      if (!drawPointerActive) return;
+      const didComplete = drawHoldDone;
+      cancelDrawHold();
+      if (!didComplete) {
+        if (isGodUnlocked()) {
+          executeDrawAction({ publish: false });
+        } else {
+          showToast('Kurayı çekip yayınlamak için butona basılı tut (~1 sn).', 'info');
+        }
+      }
+    });
+
+    ['pointerleave', 'pointercancel'].forEach((evt) => {
+      runDrawBtn.addEventListener(evt, cancelDrawHold);
+    });
+
+    runDrawBtn.addEventListener('click', (e) => {
+      // Keyboard activation (detail === 0) without pointer hold
+      if (e.detail === 0) {
+        if (isGodUnlocked()) {
+          executeDrawAction({ publish: false });
+        } else {
+          showToast('Kurayı çekip yayınlamak için butona basılı tut (~1 sn).', 'info');
+        }
       }
     });
 
     $('clearDrawBtn').addEventListener('click', async () => {
+      const wasPreviewOnly = drawIsLocalPreview;
       state.draw = null;
+      drawIsLocalPreview = false;
       showAdminPairings = false;
-      saveLocalDraft();
-      if (CloudSync.isEnabled()) {
+      saveLocalDraft({ skipCloudSync: wasPreviewOnly });
+      if (!wasPreviewOnly && CloudSync.isEnabled()) {
         await CloudSync.pushDraw(null);
       }
       renderGodMode();
