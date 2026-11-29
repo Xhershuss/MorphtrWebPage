@@ -79,6 +79,9 @@
   let consecutiveMatches = { id: null, count: 0 };
   let livenessState = { participant: null, baselineEar: 0, minEar: 1, closedSeen: false, verifyAttempts: 0, startedAt: 0, lastSeenAt: 0 };
   let lastCloudPullAt = 0;
+  let pendingSyncGroupId = null;
+  let configSyncTimer = null;
+  let activeConfigPushPromise = null;
   let revealTimeline = null;
   let envelopeTimeline = null;
   let activeParticipantId = null;
@@ -901,6 +904,11 @@
       const base = getBaseUrl();
       if (!base) return { ok: false, reason: 'disabled' };
       try {
+        if (pendingSyncGroupId === targetGroupId) {
+          await flushConfigSync(targetGroupId);
+        } else if (activeConfigPushPromise) {
+          await activeConfigPushPromise.catch(() => {});
+        }
         const res = await fetchWithTimeout(`${base}/${groupPath(targetGroupId)}.json`);
         if (!res.ok) return { ok: false, reason: `HTTP ${res.status}` };
         const remote = await res.json();
@@ -2297,9 +2305,47 @@
     }
   }
 
-  function saveLocalDraft() {
+  function scheduleConfigSync(groupId = activeGroupId) {
+    if (!CloudSync.isEnabled() || !isAdminUnlocked()) return;
+    pendingSyncGroupId = groupId;
+    clearTimeout(configSyncTimer);
+    configSyncTimer = setTimeout(() => {
+      flushConfigSync(groupId).catch(() => {});
+    }, 450);
+  }
+
+  async function flushConfigSync(targetGroupId = pendingSyncGroupId || activeGroupId) {
+    clearTimeout(configSyncTimer);
+    configSyncTimer = null;
+    if (!pendingSyncGroupId || !CloudSync.isEnabled()) {
+      if (activeConfigPushPromise) {
+        return activeConfigPushPromise.catch(() => ({ ok: false }));
+      }
+      return { ok: true, skipped: true };
+    }
+    const gid = targetGroupId || pendingSyncGroupId;
+    if (pendingSyncGroupId === gid) {
+      pendingSyncGroupId = null;
+    }
+    const run = gid === activeGroupId
+      ? CloudSync.pushConfig(gid)
+      : Promise.resolve({ ok: true, skipped: true });
+    activeConfigPushPromise = run;
+    try {
+      return await run;
+    } finally {
+      if (activeConfigPushPromise === run) {
+        activeConfigPushPromise = null;
+      }
+    }
+  }
+
+  function saveLocalDraft({ skipCloudSync = false } = {}) {
     isLocalDraft = true;
     persistLocalSnapshot();
+    if (!skipCloudSync) {
+      scheduleConfigSync(activeGroupId);
+    }
     const adminOpen = !$('godModeModal').classList.contains('hidden');
     if (adminOpen) {
       renderGroupPill();
@@ -2316,6 +2362,9 @@
     }
 
     const prevGroupId = activeGroupId;
+    if (pendingSyncGroupId === prevGroupId && prevGroupId !== cleanId) {
+      await flushConfigSync(prevGroupId);
+    }
     const prevState = cloneState(state);
     const prevLocalDraft = isLocalDraft;
 
@@ -2627,6 +2676,9 @@
 
   function closeGodMode() {
     closeEnrollCam();
+    if (pendingSyncGroupId === activeGroupId) {
+      flushConfigSync(activeGroupId).catch(() => {});
+    }
     $('godModeModal').classList.add('hidden');
     if (state.participants.length > 0 && getGroupAdmins().length === 0) {
       showToast('Hatırlatma: Yayınlamadan önce Katılımcılar sekmesinden en az 1 kişiyi Admin yapmalısın.', 'info');
@@ -2640,7 +2692,14 @@
     }, 650);
   }
 
-  function lockGodMode() {
+  async function lockGodMode() {
+    const lockBtn = $('lockGodModeBtn');
+    if (lockBtn) lockBtn.disabled = true;
+    if (CloudSync.isEnabled() && state.participants.length > 0) {
+      if (!pendingSyncGroupId) pendingSyncGroupId = activeGroupId;
+      await flushConfigSync(activeGroupId).catch(() => {});
+    }
+    if (lockBtn) lockBtn.disabled = false;
     try {
       sessionStorage.removeItem(ADMIN_SESSION_KEY);
       sessionStorage.removeItem(GOD_SESSION_KEY);
@@ -2679,6 +2738,61 @@
         requestAdminAccess();
       }
     }
+  }
+
+  async function resetGroupEverywhere(targetGroupId = activeGroupId, displayName = '') {
+    const label = displayName || targetGroupId;
+    const targetName = targetGroupId === activeGroupId ? (state.event?.title || label) : label;
+    const scopeNote = CloudSync.isEnabled() ? 'yerelde ve bulutta' : 'yerelde';
+    if (!window.confirm(`"${targetName}" (${targetGroupId}) grubunun katılımcıları, yüz imzaları, fikirleri, ayarları ve kurası ${scopeNote} sıfırlanacak. Devam edilsin mi?`)) {
+      return false;
+    }
+
+    if (pendingSyncGroupId === targetGroupId) {
+      pendingSyncGroupId = null;
+      clearTimeout(configSyncTimer);
+      configSyncTimer = null;
+    }
+
+    if (CloudSync.isEnabled()) {
+      const res = await CloudSync.resetAll(targetGroupId);
+      if (!res.ok) {
+        showToast(`Bulut sıfırlanamadı: ${res.reason}`, 'error');
+        return false;
+      }
+    }
+
+    const verifiedMap = readSessionMap(ADMIN_VERIFIED_MAP_KEY);
+    delete verifiedMap[targetGroupId];
+    writeSessionMap(ADMIN_VERIFIED_MAP_KEY, verifiedMap);
+    markGroupInSetupSession(targetGroupId);
+
+    const fresh = normalizeState({
+      ...DEFAULT_STATE,
+      settings: {
+        ...DEFAULT_STATE.settings,
+        syncUrl: CloudSync.getBaseUrl() || state.settings?.syncUrl || ''
+      }
+    });
+
+    if (targetGroupId === activeGroupId) {
+      state = fresh;
+      isLocalDraft = false;
+      saveLocalDraft({ skipCloudSync: true });
+      renderGodMode();
+    } else if (groupRegistry.groups[targetGroupId]) {
+      groupRegistry.groups[targetGroupId] = {
+        ...groupRegistry.groups[targetGroupId],
+        name: fresh.event.title,
+        state: fresh,
+        updatedAt: new Date().toISOString()
+      };
+      persistLocalSnapshot();
+      renderGroupsTab();
+    }
+
+    showToast(`"${targetGroupId}" grubu tamamen sıfırlandı.`, 'success');
+    return true;
   }
 
   function renderGodMode() {
@@ -2745,15 +2859,6 @@
         renderGodTab();
       });
 
-      const hintInput = document.createElement('input');
-      hintInput.type = 'text';
-      hintInput.placeholder = 'İpucu (isteğe bağlı)';
-      hintInput.value = p.hint || '';
-      hintInput.addEventListener('input', (e) => {
-        p.hint = e.target.value;
-        saveLocalDraft();
-      });
-
       const delBtn = document.createElement('button');
       delBtn.type = 'button';
       delBtn.className = 'p-delete-btn';
@@ -2768,7 +2873,7 @@
         renderGodMode();
       });
 
-      top.append(nameInput, hintInput, delBtn);
+      top.append(nameInput, delBtn);
 
       if (!Array.isArray(p.ideas)) p.ideas = ['', '', ''];
 
@@ -3008,6 +3113,17 @@
         }
       });
       actions.appendChild(inviteBtn);
+
+      const resetRowBtn = document.createElement('button');
+      resetRowBtn.type = 'button';
+      resetRowBtn.className = 'btn-danger-ghost';
+      resetRowBtn.textContent = 'Sıfırla';
+      resetRowBtn.addEventListener('click', async () => {
+        resetRowBtn.disabled = true;
+        await resetGroupEverywhere(entry.id, entry.name || entry.id);
+        resetRowBtn.disabled = false;
+      });
+      actions.appendChild(resetRowBtn);
 
       if (entries.length > 1) {
         const rmBtn = document.createElement('button');
@@ -3854,7 +3970,7 @@
       state.participants = adminNames.map((adminName) => ({
         id: makeId(),
         name: adminName,
-        hint: 'Grup Admini',
+        hint: '',
         ideas: ['', '', ''],
         ideasSubmitted: false,
         ideasSubmittedAt: null,
@@ -4114,7 +4230,19 @@
       isLocalDraft = false;
       await loadInitialState();
       renderGodMode();
-      showToast('Bu grubun yerel taslağı temizlendi, güncel veri yüklendi.', 'info');
+      showToast(
+        CloudSync.isEnabled()
+          ? 'Yerel taslak temizlendi ve bulutla eşitlendi (tam sıfırlama için "Grubu Sıfırla" kullan).'
+          : 'Yerel taslak temizlendi.',
+        'info'
+      );
+    });
+
+    $('resetActiveGroupBtn')?.addEventListener('click', async () => {
+      const btn = $('resetActiveGroupBtn');
+      btn.disabled = true;
+      await resetGroupEverywhere(activeGroupId);
+      btn.disabled = false;
     });
 
     $('resetCloudBtn').addEventListener('click', async () => {
@@ -4122,22 +4250,9 @@
         showToast('Bulut URL tanımlı değil.', 'error');
         return;
       }
-      if (!window.confirm(`"${activeGroupId}" grubunun buluttaki katılımcıları, fikirleri ve kurası sıfırlanacak. Devam edilsin mi?`)) {
-        return;
-      }
       $('resetCloudBtn').disabled = true;
-      const res = await CloudSync.resetAll();
+      await resetGroupEverywhere(activeGroupId);
       $('resetCloudBtn').disabled = false;
-      if (!res.ok) {
-        showToast(`Bulut sıfırlanamadı: ${res.reason}`, 'error');
-        return;
-      }
-      state.participants = [];
-      state.exclusions = [];
-      state.draw = null;
-      saveLocalDraft();
-      renderGodMode();
-      showToast(`"${activeGroupId}" grubu bulutta sıfırlandı.`, 'success');
     });
 
     $('closeEnrollCamBtn').addEventListener('click', closeEnrollCam);

@@ -2207,7 +2207,7 @@ body {
 
 .p-card-top {
   display: grid;
-  grid-template-columns: 1fr 1fr auto;
+  grid-template-columns: 1fr auto;
   gap: 10px;
   align-items: center;
 }
@@ -2736,6 +2736,13 @@ body {
   width: 100%;
   justify-content: center;
   gap: 8px;
+}
+
+.active-group-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
 }
 
 /* God Mode Draw Flow Schema (SVG Cycles) */
