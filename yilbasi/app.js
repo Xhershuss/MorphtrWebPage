@@ -44,20 +44,10 @@
       revealPrompt: 'Kartın üzerindeki pirinç folyoyu parmağınla veya fareyle kazı.',
       confetti: ['#f3ede2', '#c7a76c', '#8f2326', '#ffffff']
     },
-    fildisi: {
-      themeColor: '#f6f4ef',
-      revealPrompt: 'Altın folyoyu parmağınla veya fareyle kazıyarak kimin adını çektiğini ortaya çıkar.',
-      confetti: ['#c7a052', '#8f2326', '#141311', '#f6f4ef']
-    },
     orman: {
       themeColor: '#071310',
       revealPrompt: 'Altın piyango folyosunu parmağınla veya fareyle kazı.',
       confetti: ['#cbb078', '#f5efe2', '#174736', '#ffffff']
-    },
-    buzul: {
-      themeColor: '#090e16',
-      revealPrompt: 'Gümüş folyoyu parmağınla veya fareyle kazıyarak ismi ortaya çıkar.',
-      confetti: ['#bccce0', '#ffffff', '#6d94c4', '#a5c2e6']
     }
   };
 
@@ -925,7 +915,7 @@
           }
           if (cfg.settings && typeof cfg.settings === 'object') {
             if (cfg.settings.threshold !== undefined) state.settings.threshold = Number(cfg.settings.threshold) || 0.52;
-            if (cfg.settings.theme) state.settings.theme = cfg.settings.theme;
+            if (cfg.settings.theme) state.settings.theme = cfg.settings.theme === 'gece' ? 'gece' : 'orman';
             if (cfg.settings.mode === 'classic' || cfg.settings.mode === 'pool') state.settings.mode = cfg.settings.mode;
             changed = true;
           }
@@ -1745,11 +1735,6 @@
     });
     const hideHeroSub = activeId === 'view-ideas' || activeId === 'view-waiting' || activeId === 'view-reveal';
     $('heroSubtitle')?.classList.toggle('hidden', hideHeroSub);
-    const poolPill = $('heroPoolPill');
-    if (poolPill) {
-      const hasPoolText = Boolean(poolPill.textContent && poolPill.textContent.trim());
-      poolPill.classList.toggle('hidden', activeId !== 'view-ready' || !hasPoolText);
-    }
     if (window.gsap && el && wasHidden) {
       gsap.fromTo(el, { opacity: 0, y: 8 }, { opacity: 1, y: 0, duration: 0.28, ease: 'power2.out', overwrite: true });
     }
@@ -2174,17 +2159,6 @@
       hintEl.classList.add('hidden');
     }
 
-    const parts = [];
-    if (state.event.budget) parts.push(`Bütçe: ${state.event.budget}`);
-    if (state.event.date) parts.push(`Tarih: ${state.event.date}`);
-    const remEl = $('revealReminder');
-    if (parts.length > 0) {
-      remEl.textContent = parts.join(' / ');
-      remEl.classList.remove('hidden');
-    } else {
-      remEl.classList.add('hidden');
-    }
-
     switchActionState('view-reveal');
     switchFrameLayer('stageReveal');
     setupRevealForActiveTheme();
@@ -2250,23 +2224,18 @@
 
     const phase = getAppPhase();
     const enrolledCount = state.participants.filter((p) => p.descriptors?.length > 0).length;
-    const submittedCount = state.participants.filter((p) => hasSubmittedIdeas(p)).length;
     const scanLabelEl = $('startScanLabel');
-    const poolPill = $('heroPoolPill');
 
     activeParticipantId = null;
     switchFrameLayer('stageSealed');
 
     if (phase === 'draw-ready') {
       if (scanLabelEl) scanLabelEl.textContent = 'Kamerayı aç';
-      if (poolPill) poolPill.textContent = `${state.participants.length} katılımcı hazır • Kura çekildi`;
       switchActionState('view-ready');
     } else if (phase === 'collect-ideas') {
       if (scanLabelEl) scanLabelEl.textContent = 'Yüzünü okut ve katıl';
-      if (poolPill) poolPill.textContent = `Hediye havuzu: ${submittedCount} / ${state.participants.length} kişi fikir gönderdi`;
       switchActionState('view-ready');
     } else {
-      if (poolPill) poolPill.textContent = '';
       if (state.participants.length < 2) {
         $('emptyStatusDetail').textContent = 'Ev sahibi henüz katılımcı listesini eklemedi. Bir grup kodun varsa katılabilirsin.';
       } else if (enrolledCount < 2) {
@@ -2539,6 +2508,7 @@
     s.event = { ...s.event, ...(raw.event || {}) };
     s.settings = { ...s.settings, ...(raw.settings || {}) };
     s.settings.syncUrl = sanitizeSyncUrl(s.settings.syncUrl);
+    s.settings.theme = s.settings.theme === 'gece' ? 'gece' : 'orman';
     s.settings.mode = s.settings.mode === 'classic' ? 'classic' : 'pool';
     s.participants = Array.isArray(raw.participants)
       ? raw.participants.map((p) => {
@@ -2900,12 +2870,6 @@
       ideaPill.textContent = submitted ? 'Fikir gönderdi' : 'Fikir bekleniyor';
 
       pillsWrap.append(vecPill);
-      if (p.isAdmin) {
-        const adminPill = document.createElement('span');
-        adminPill.className = 'admin-role-pill';
-        adminPill.innerHTML = '<i class="ph ph-shield-check" aria-hidden="true"></i><span>Admin</span>';
-        pillsWrap.append(adminPill);
-      }
       if (getDrawMode() === 'pool') {
         pillsWrap.append(ideaPill);
       }
@@ -3479,6 +3443,185 @@
     return { card, cycles };
   }
 
+  function buildPreDrawSchemaCard(participants, exclusions) {
+    const mode = getDrawMode();
+    const submittedCount = participants.filter((p) => hasSubmittedIdeas(p)).length;
+    const enrolledCount = participants.filter((p) => (p.descriptors?.length || 0) > 0).length;
+
+    const card = document.createElement('div');
+    card.className = 'draw-schema-card';
+
+    const head = document.createElement('div');
+    head.className = 'draw-schema-head';
+
+    const title = document.createElement('div');
+    title.className = 'draw-schema-title';
+    title.innerHTML = '<i class="ph ph-graph" aria-hidden="true"></i><span>Katılımcı Ağı (Kura Önizleme)</span>';
+
+    const meta = document.createElement('span');
+    meta.className = 'draw-schema-meta mono-num';
+    meta.textContent = mode === 'pool'
+      ? `${submittedCount}/${participants.length} Fikir • Kura Bekleniyor`
+      : `${enrolledCount}/${participants.length} Yüz • Kura Bekleniyor`;
+    head.append(title, meta);
+
+    const canvasWrap = document.createElement('div');
+    canvasWrap.className = 'draw-schema-canvas';
+
+    const svgNS = 'http://www.w3.org/2000/svg';
+    const svgW = 340;
+    const svgH = 258;
+    const cx = svgW / 2;
+    const cy = svgH / 2 - 4;
+    const svg = document.createElementNS(svgNS, 'svg');
+    svg.setAttribute('class', 'draw-schema-svg');
+    svg.setAttribute('viewBox', `0 0 ${svgW} ${svgH}`);
+    svg.setAttribute('role', 'img');
+    svg.setAttribute('aria-label', 'Kura öncesi katılımcı şeması');
+
+    const nodeR = participants.length > 6 ? 19 : 22;
+    const positions = new Map();
+    if (participants.length === 1) {
+      positions.set(participants[0].id, { x: cx, y: cy });
+    } else if (participants.length === 2) {
+      positions.set(participants[0].id, { x: cx - 78, y: cy });
+      positions.set(participants[1].id, { x: cx + 78, y: cy });
+    } else {
+      const radius = Math.min(90, 56 + participants.length * 6);
+      participants.forEach((p, idx) => {
+        const theta = -Math.PI / 2 + (idx * 2 * Math.PI) / participants.length;
+        positions.set(p.id, {
+          x: cx + radius * Math.cos(theta),
+          y: cy + radius * Math.sin(theta)
+        });
+      });
+    }
+
+    // Subtle preview guide ring connecting neighbors
+    if (participants.length >= 2) {
+      participants.forEach((p, idx) => {
+        const nextP = participants[(idx + 1) % participants.length];
+        if (!nextP || nextP.id === p.id) return;
+        const p1 = positions.get(p.id);
+        const p2 = positions.get(nextP.id);
+        const guide = document.createElementNS(svgNS, 'line');
+        guide.setAttribute('x1', p1.x.toFixed(1));
+        guide.setAttribute('y1', p1.y.toFixed(1));
+        guide.setAttribute('x2', p2.x.toFixed(1));
+        guide.setAttribute('y2', p2.y.toFixed(1));
+        guide.setAttribute('class', 'schema-edge is-preview-link');
+        svg.appendChild(guide);
+      });
+    }
+
+    // Draw exclusion constraints as dashed rose lines
+    (Array.isArray(exclusions) ? exclusions : []).forEach((pair) => {
+      const p1 = positions.get(pair[0]);
+      const p2 = positions.get(pair[1]);
+      if (!p1 || !p2) return;
+      const line = document.createElementNS(svgNS, 'line');
+      line.setAttribute('x1', p1.x.toFixed(1));
+      line.setAttribute('y1', p1.y.toFixed(1));
+      line.setAttribute('x2', p2.x.toFixed(1));
+      line.setAttribute('y2', p2.y.toFixed(1));
+      line.setAttribute('class', 'schema-edge is-excl');
+      svg.appendChild(line);
+    });
+
+    const detailBar = document.createElement('div');
+    detailBar.className = 'draw-schema-detail';
+    detailBar.textContent = 'Kura çekildiğinde eşleşme okları burada görünecek. Detay için bir kişiye dokun.';
+
+    const nodeEls = [];
+    participants.forEach((p, idx) => {
+      const pos = positions.get(p.id);
+      if (!pos) return;
+      const submitted = hasSubmittedIdeas(p);
+      const readyFlag = mode === 'pool' ? submitted : (p.descriptors?.length || 0) > 0;
+
+      const g = document.createElementNS(svgNS, 'g');
+      g.setAttribute(
+        'class',
+        'schema-node' + (p.isAdmin ? ' is-admin' : '') + (readyFlag ? ' is-submitted' : '')
+      );
+      g.setAttribute('tabindex', '0');
+
+      const circle = document.createElementNS(svgNS, 'circle');
+      circle.setAttribute('cx', pos.x.toFixed(1));
+      circle.setAttribute('cy', pos.y.toFixed(1));
+      circle.setAttribute('r', String(nodeR));
+      circle.setAttribute('class', 'schema-node-ring');
+
+      const dot = document.createElementNS(svgNS, 'circle');
+      dot.setAttribute('cx', (pos.x + nodeR * 0.7).toFixed(1));
+      dot.setAttribute('cy', (pos.y - nodeR * 0.7).toFixed(1));
+      dot.setAttribute('r', '5');
+      dot.setAttribute('fill', readyFlag ? 'var(--success)' : 'var(--accent)');
+      dot.setAttribute('class', 'schema-status-dot');
+
+      const initText = document.createElementNS(svgNS, 'text');
+      initText.setAttribute('x', pos.x.toFixed(1));
+      initText.setAttribute('y', pos.y.toFixed(1));
+      initText.setAttribute('class', 'schema-node-initials');
+      initText.textContent = getInitials(p.name || `K${idx + 1}`);
+
+      const nameLabel = document.createElementNS(svgNS, 'text');
+      nameLabel.setAttribute('x', pos.x.toFixed(1));
+      nameLabel.setAttribute('y', (pos.y + nodeR + 14).toFixed(1));
+      nameLabel.setAttribute('class', 'schema-node-label');
+      const fullName = String(p.name || `Kişi ${idx + 1}`).trim();
+      nameLabel.textContent = fullName.length > 13 ? `${fullName.slice(0, 12)}…` : fullName;
+
+      g.append(circle, dot, initText, nameLabel);
+      svg.appendChild(g);
+      nodeEls.push({ p, el: g });
+    });
+
+    function focusPreviewNode(target) {
+      nodeEls.forEach((n) => n.el.classList.toggle('is-active', target ? n.p.id === target.id : false));
+      if (!target) {
+        detailBar.textContent = 'Kura çekildiğinde eşleşme okları burada görünecek. Detay için bir kişiye dokun.';
+        return;
+      }
+      detailBar.innerHTML = '';
+      const nameStrong = document.createElement('strong');
+      nameStrong.textContent = target.name || 'İsimsiz';
+      detailBar.appendChild(nameStrong);
+
+      if (target.isAdmin) {
+        const adm = document.createElement('span');
+        adm.className = 'detail-accent';
+        adm.textContent = 'Admin';
+        detailBar.appendChild(adm);
+      }
+      const vecSpan = document.createElement('span');
+      vecSpan.textContent = `Yüz: ${target.descriptors?.length || 0} imza`;
+      detailBar.appendChild(vecSpan);
+
+      if (mode === 'pool') {
+        const ideaSpan = document.createElement('span');
+        const ok = hasSubmittedIdeas(target);
+        ideaSpan.className = ok ? 'detail-in' : '';
+        ideaSpan.textContent = ok ? 'Fikir gönderdi' : 'Fikir bekleniyor';
+        detailBar.appendChild(ideaSpan);
+      }
+    }
+
+    nodeEls.forEach((n) => {
+      n.el.addEventListener('pointerenter', () => focusPreviewNode(n.p));
+      n.el.addEventListener('focus', () => focusPreviewNode(n.p));
+      n.el.addEventListener('click', (e) => {
+        e.stopPropagation();
+        focusPreviewNode(n.p);
+      });
+    });
+    svg.addEventListener('pointerleave', () => focusPreviewNode(null));
+
+    canvasWrap.appendChild(svg);
+    card.append(head, canvasWrap, detailBar);
+    return card;
+  }
+
   function renderGodTab() {
     $('cfgDebugHud').checked = debugHudEnabled;
     const t = Number(state.settings?.threshold || 0.52);
@@ -3560,12 +3703,21 @@
         });
       }
     } else {
-      if (godMeta) {
-        godMeta.textContent = 'Kura çekildiğinde tüm akış şeması ve eşleşmeler burada görünür.';
-      }
       revealBtn.classList.add('hidden');
-      pairingsBox.classList.add('hidden');
       showAdminPairings = false;
+      pairingsBox.innerHTML = '';
+      if (state.participants.length > 0) {
+        if (godMeta) {
+          godMeta.textContent = 'Kura henüz çekilmedi — canlı katılımcı şeması aşağıda görünür.';
+        }
+        pairingsBox.classList.remove('hidden');
+        pairingsBox.appendChild(buildPreDrawSchemaCard(state.participants, state.exclusions));
+      } else {
+        if (godMeta) {
+          godMeta.textContent = 'Şemayı görmek için Katılımcılar sekmesinden kişi ekle.';
+        }
+        pairingsBox.classList.add('hidden');
+      }
     }
 
     const godSimWrap = $('godSimButtons');

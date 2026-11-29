@@ -447,11 +447,22 @@ body {
 .meta-line {
   display: flex;
   flex-wrap: wrap;
-  gap: 18px;
-  font-size: 0.92rem;
-  font-weight: 500;
+  gap: 12px;
+  font-size: 1.06rem;
+  font-weight: 600;
   color: var(--accent);
   margin-bottom: 24px;
+}
+
+.meta-line span {
+  display: inline-flex;
+  align-items: center;
+  padding: 7px 16px;
+  border-radius: 999px;
+  border: 1px solid var(--accent-soft);
+  background: rgba(199, 167, 108, 0.12);
+  color: var(--accent);
+  letter-spacing: 0.01em;
 }
 
 .hero-pool-pill {
@@ -1815,7 +1826,7 @@ body {
 .active-group-banner {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
+  align-items: flex-end;
   justify-content: space-between;
   gap: 12px;
   padding: 14px 16px;
@@ -1842,13 +1853,18 @@ body {
 .code-edit-row input {
   flex: 1;
   min-width: 140px;
-  min-height: 42px;
+  min-height: 44px;
   padding: 8px 12px;
   border-radius: 10px;
   border: 1px solid var(--border-subtle);
   background: var(--surface-input);
   color: var(--ink-ivory);
   font-size: 0.88rem;
+}
+
+.code-edit-row button,
+.active-group-actions button {
+  min-height: 44px;
 }
 
 .code-edit-row input:focus {
@@ -2254,11 +2270,17 @@ body {
 }
 
 .p-card-bottom {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+}
+
+.p-pills-wrap {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: 10px;
+  gap: 6px;
 }
 
 .vector-pill {
@@ -2715,6 +2737,8 @@ body {
 .btn-admin-toggle {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
+  min-width: 112px;
   gap: 5px;
 }
 
@@ -2828,6 +2852,28 @@ body {
   stroke: var(--success);
   stroke-width: 2.6;
   opacity: 1;
+}
+
+.schema-edge.is-excl {
+  stroke: rgba(223, 119, 124, 0.55);
+  stroke-width: 1.6;
+  stroke-dasharray: 5 4;
+}
+
+.schema-edge.is-preview-link {
+  stroke: var(--border-subtle);
+  stroke-width: 1.1;
+  stroke-dasharray: 3 4;
+  opacity: 0.65;
+}
+
+.schema-node.is-submitted .schema-node-ring {
+  stroke: var(--success);
+}
+
+.schema-status-dot {
+  stroke: var(--surface-panel);
+  stroke-width: 1.5;
 }
 
 .schema-gift-tag {
@@ -3386,6 +3432,7 @@ body {
   }
 
   .p-card-top,
+  .p-card-bottom,
   .p-ideas-grid,
   .settings-grid,
   .exclusion-adder,
