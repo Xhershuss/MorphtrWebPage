@@ -209,7 +209,7 @@ body {
 /* Art Deco Screen-Edge Frame (Visible in 'orman') */
 .viewport-frame {
   display: none;
-  position: fixed;
+  position: absolute;
   inset: 14px;
   border: 1px solid rgba(203, 176, 120, 0.22);
   outline: 1px solid rgba(203, 176, 120, 0.09);
@@ -735,8 +735,8 @@ body {
 .art-deco-sunburst {
   display: none;
   position: absolute;
-  width: 490px;
-  height: 490px;
+  width: 430px;
+  height: 430px;
   color: var(--accent);
   pointer-events: none;
   z-index: 0;
@@ -3171,7 +3171,7 @@ body {
 /* Concept 3 ('orman'): Centered 1920s Art Deco Monumental Archway */
 :root[data-theme="orman"] .app-shell {
   max-width: 100%;
-  padding: calc(28px + env(safe-area-inset-top)) 44px calc(44px + env(safe-area-inset-bottom));
+  padding: calc(30px + env(safe-area-inset-top)) 54px calc(44px + env(safe-area-inset-bottom));
 }
 
 :root[data-theme="orman"] .stage-sealed {
@@ -3182,7 +3182,7 @@ body {
   grid-template-columns: 1fr;
   justify-items: center;
   text-align: center;
-  gap: 30px;
+  gap: 36px;
 }
 
 :root[data-theme="orman"] .editorial-copy {
@@ -3206,6 +3206,7 @@ body {
 
 :root[data-theme="orman"] .focal-stage {
   grid-row: 2;
+  padding: 12px 0;
 }
 
 :root[data-theme="orman"] .action-area {
@@ -3436,7 +3437,11 @@ body {
   }
 
   :root[data-theme="orman"] .editorial-grid {
-    gap: 16px;
+    gap: 24px;
+  }
+
+  :root[data-theme="orman"] .focal-stage {
+    padding: 8px 0;
   }
 
   :root[data-theme="orman"] .hero-title {
@@ -3456,8 +3461,8 @@ body {
   }
 
   :root[data-theme="orman"] .art-deco-sunburst {
-    width: 360px;
-    height: 360px;
+    width: 332px;
+    height: 332px;
   }
 
   :root[data-theme="orman"] .stage-sealed {
