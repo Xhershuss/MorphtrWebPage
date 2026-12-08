@@ -9,6 +9,9 @@
   const GOD_SESSION_KEY = 'morphtr_yilbasi_god_unlocked';
   const ADMIN_VERIFIED_MAP_KEY = 'morphtr_yilbasi_verified_admins_v1';
   const ADMIN_SETUP_MAP_KEY = 'morphtr_yilbasi_setup_groups_v1';
+  const FIREBASE_AUTH_CACHE_KEY = 'morphtr_yilbasi_fb_auth_v1';
+  const GROUP_KEYS_STORAGE_KEY = 'morphtr_yilbasi_group_keys_v1';
+  const DEFAULT_FIREBASE_API_KEY = 'AIzaSyAiWpIS_qUGq7TX-YMWPFkSdZT7Aw4e2Ns';
   const DEFAULT_GROUP_ID = 'varsayilan';
   const KONAMI_SEQ = [
     'ArrowUp', 'ArrowUp', 'ArrowDown', 'ArrowDown',
@@ -31,7 +34,8 @@
       threshold: 0.52,
       theme: 'orman',
       mode: 'pool',
-      syncUrl: ''
+      syncUrl: '',
+      firebaseApiKey: DEFAULT_FIREBASE_API_KEY
     },
     participants: [],
     exclusions: [],
@@ -112,17 +116,144 @@
     return val.slice(0, 32);
   }
 
+  const GroupCrypto = (() => {
+    const subtle = () => window.crypto?.subtle || null;
+
+    function toB64Url(bytes) {
+      let bin = '';
+      for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+      return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    }
+
+    function fromB64Url(str) {
+      const padded = String(str || '').replace(/-/g, '+').replace(/_/g, '/');
+      const bin = atob(padded + '==='.slice((padded.length + 3) % 4));
+      const out = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+      return out;
+    }
+
+    function generateKeyString() {
+      if (!window.crypto?.getRandomValues || !subtle()) return '';
+      const raw = new Uint8Array(32);
+      window.crypto.getRandomValues(raw);
+      return toB64Url(raw);
+    }
+
+    async function importKey(keyStr) {
+      const s = subtle();
+      if (!s || !keyStr) return null;
+      const raw = fromB64Url(keyStr);
+      if (raw.length !== 32) return null;
+      return s.importKey('raw', raw, { name: 'AES-GCM' }, false, ['encrypt', 'decrypt']);
+    }
+
+    async function encryptJson(keyStr, obj) {
+      const key = await importKey(keyStr);
+      if (!key) return null;
+      const iv = new Uint8Array(12);
+      window.crypto.getRandomValues(iv);
+      const data = new TextEncoder().encode(JSON.stringify(obj));
+      const buf = await subtle().encrypt({ name: 'AES-GCM', iv }, key, data);
+      return { v: 2, iv: toB64Url(iv), ct: toB64Url(new Uint8Array(buf)) };
+    }
+
+    async function decryptJson(keyStr, box) {
+      if (!box || box.v !== 2 || !box.iv || !box.ct) return null;
+      const key = await importKey(keyStr);
+      if (!key) return null;
+      const buf = await subtle().decrypt(
+        { name: 'AES-GCM', iv: fromB64Url(box.iv) },
+        key,
+        fromB64Url(box.ct)
+      );
+      return JSON.parse(new TextDecoder().decode(new Uint8Array(buf)));
+    }
+
+    return { generateKeyString, encryptJson, decryptJson };
+  })();
+
+  function readGroupKeys() {
+    try {
+      const raw = localStorage.getItem(GROUP_KEYS_STORAGE_KEY);
+      const parsed = raw ? JSON.parse(raw) : {};
+      return parsed && typeof parsed === 'object' ? parsed : {};
+    } catch {
+      return {};
+    }
+  }
+
+  function getGroupKey(groupId = activeGroupId) {
+    const map = readGroupKeys();
+    return String(map[groupId] || '').trim();
+  }
+
+  function setGroupKey(groupId, keyStr) {
+    if (!groupId || !keyStr) return;
+    try {
+      const map = readGroupKeys();
+      map[groupId] = String(keyStr).trim();
+      localStorage.setItem(GROUP_KEYS_STORAGE_KEY, JSON.stringify(map));
+    } catch {
+      // ignore
+    }
+  }
+
+  function moveGroupKey(oldId, newId) {
+    const k = getGroupKey(oldId);
+    if (!k) return;
+    try {
+      const map = readGroupKeys();
+      delete map[oldId];
+      map[newId] = k;
+      localStorage.setItem(GROUP_KEYS_STORAGE_KEY, JSON.stringify(map));
+    } catch {
+      // ignore
+    }
+  }
+
+  function extractInviteParams(raw) {
+    const txt = String(raw || '').trim();
+    if (!txt) return { groupId: '', key: '' };
+    let groupId = '';
+    let key = '';
+    try {
+      if (/^https?:\/\//i.test(txt) || txt.includes('?g=') || txt.includes('#g=') || txt.includes('k=')) {
+        const fakeUrl = txt.startsWith('http') ? new URL(txt) : new URL(txt, window.location.origin);
+        groupId = fakeUrl.searchParams.get('g') || fakeUrl.hash.match(/g=([a-zA-Z0-9_-]+)/)?.[1] || '';
+        key = fakeUrl.hash.match(/k=([A-Za-z0-9_-]+)/)?.[1] || fakeUrl.searchParams.get('k') || '';
+      } else {
+        groupId = txt;
+      }
+    } catch {
+      groupId = txt;
+    }
+    return { groupId: sanitizeGroupId(groupId), key };
+  }
+
   function makeGroupId(name) {
-    const slug = sanitizeGroupId(name).slice(0, 14) || 'grup';
-    return `${slug}-${Math.random().toString(36).slice(2, 6)}`;
+    const slug = sanitizeGroupId(name).slice(0, 12) || 'grup';
+    const alphabet = 'abcdefghjkmnpqrstuvwxyz23456789';
+    let suffix = '';
+    if (window.crypto?.getRandomValues) {
+      const bytes = new Uint8Array(10);
+      window.crypto.getRandomValues(bytes);
+      for (let i = 0; i < bytes.length; i++) {
+        suffix += alphabet[bytes[i] % alphabet.length];
+      }
+    } else {
+      suffix = Math.random().toString(36).slice(2, 12);
+    }
+    return `${slug}-${suffix}`;
   }
 
   function getGroupInviteUrl(groupId = activeGroupId) {
     const url = new URL(window.location.href);
     url.pathname = '/yilbasi/';
     url.search = '';
-    url.hash = '';
     url.searchParams.set('g', groupId);
+    const k = getGroupKey(groupId);
+    url.hash = k ? `k=${k}` : '';
     return url.toString();
   }
 
@@ -130,6 +261,8 @@
     try {
       const url = new URL(window.location.href);
       url.searchParams.set('g', groupId);
+      const k = getGroupKey(groupId);
+      url.hash = k ? `k=${k}` : '';
       window.history.replaceState(null, '', url.toString());
     } catch {
       // ignore history errors
@@ -138,15 +271,14 @@
 
   function getGroupIdFromUrl() {
     try {
-      const url = new URL(window.location.href);
-      const q = url.searchParams.get('g');
-      if (q) return sanitizeGroupId(q);
-      const h = url.hash.match(/g=([a-zA-Z0-9_-]+)/)?.[1];
-      if (h) return sanitizeGroupId(h);
+      const parsed = extractInviteParams(window.location.href);
+      if (parsed.groupId && parsed.key) {
+        setGroupKey(parsed.groupId, parsed.key);
+      }
+      return parsed.groupId;
     } catch {
-      // ignore
+      return '';
     }
-    return '';
   }
 
   function readSessionMap(key) {
@@ -869,8 +1001,15 @@
   }
 
   const CloudSync = (() => {
+    let authSession = null;
+    let inflightAuth = null;
+
     function getBaseUrl() {
       return sanitizeSyncUrl(state.settings?.syncUrl || sharedSyncUrl || '');
+    }
+
+    function getApiKey() {
+      return String(state.settings?.firebaseApiKey || DEFAULT_FIREBASE_API_KEY || '').trim();
     }
 
     function isEnabled() {
@@ -891,6 +1030,112 @@
       }
     }
 
+    function loadCachedAuth() {
+      if (authSession) return authSession;
+      try {
+        const raw = localStorage.getItem(FIREBASE_AUTH_CACHE_KEY);
+        const parsed = raw ? JSON.parse(raw) : null;
+        if (parsed && parsed.idToken && parsed.expiresAt) {
+          authSession = parsed;
+        }
+      } catch {
+        // ignore storage errors
+      }
+      return authSession;
+    }
+
+    function saveCachedAuth(next) {
+      authSession = next;
+      try {
+        if (next) {
+          localStorage.setItem(FIREBASE_AUTH_CACHE_KEY, JSON.stringify(next));
+        } else {
+          localStorage.removeItem(FIREBASE_AUTH_CACHE_KEY);
+        }
+      } catch {
+        // ignore
+      }
+    }
+
+    async function ensureAuthToken(forceRefresh = false) {
+      const apiKey = getApiKey();
+      if (!apiKey) return '';
+      const cached = loadCachedAuth();
+      if (!forceRefresh && cached?.idToken && Number(cached.expiresAt || 0) > Date.now() + 60000) {
+        return cached.idToken;
+      }
+      if (inflightAuth) return inflightAuth;
+
+      inflightAuth = (async () => {
+        try {
+          if (!forceRefresh && cached?.refreshToken) {
+            const refRes = await fetchWithTimeout(
+              `https://securetoken.googleapis.com/v1/token?key=${encodeURIComponent(apiKey)}`,
+              {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+                body: `grant_type=refresh_token&refresh_token=${encodeURIComponent(cached.refreshToken)}`
+              },
+              6000
+            );
+            if (refRes.ok) {
+              const refData = await refRes.json();
+              if (refData?.id_token) {
+                const next = {
+                  idToken: refData.id_token,
+                  refreshToken: refData.refresh_token || cached.refreshToken,
+                  expiresAt: Date.now() + Number(refData.expires_in || 3600) * 1000
+                };
+                saveCachedAuth(next);
+                return next.idToken;
+              }
+            }
+          }
+
+          const signRes = await fetchWithTimeout(
+            `https://identitytoolkit.googleapis.com/v1/accounts:signUp?key=${encodeURIComponent(apiKey)}`,
+            {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ returnSecureToken: true })
+            },
+            6000
+          );
+          if (!signRes.ok) return '';
+          const signData = await signRes.json();
+          if (!signData?.idToken) return '';
+          const next = {
+            idToken: signData.idToken,
+            refreshToken: signData.refreshToken || '',
+            expiresAt: Date.now() + Number(signData.expiresIn || 3600) * 1000
+          };
+          saveCachedAuth(next);
+          return next.idToken;
+        } catch (err) {
+          console.warn('Firebase anonymous auth failed:', err);
+          return '';
+        } finally {
+          inflightAuth = null;
+        }
+      })();
+
+      return inflightAuth;
+    }
+
+    async function authedFetch(rawUrl, options = {}, timeoutMs = 5500) {
+      let token = await ensureAuthToken(false);
+      const buildUrl = (tok) => (tok ? `${rawUrl}${rawUrl.includes('?') ? '&' : '?'}auth=${encodeURIComponent(tok)}` : rawUrl);
+      let res = await fetchWithTimeout(buildUrl(token), options, timeoutMs);
+      if (res.status === 401 && getApiKey()) {
+        saveCachedAuth(null);
+        token = await ensureAuthToken(true);
+        if (token) {
+          res = await fetchWithTimeout(buildUrl(token), options, timeoutMs);
+        }
+      }
+      return res;
+    }
+
     async function pull(targetGroupId = activeGroupId) {
       const base = getBaseUrl();
       if (!base) return { ok: false, reason: 'disabled' };
@@ -900,16 +1145,45 @@
         } else if (activeConfigPushPromise) {
           await activeConfigPushPromise.catch(() => {});
         }
-        const res = await fetchWithTimeout(`${base}/${groupPath(targetGroupId)}.json`);
+        const res = await authedFetch(`${base}/${groupPath(targetGroupId)}.json`);
         if (!res.ok) return { ok: false, reason: `HTTP ${res.status}` };
         const remote = await res.json();
         if (!remote || typeof remote !== 'object') return { ok: true, empty: true };
 
+        const groupKey = getGroupKey(targetGroupId);
         let changed = false;
-        const subs = remote.submissions && typeof remote.submissions === 'object' ? remote.submissions : {};
+
+        const rawSubs = remote.submissions && typeof remote.submissions === 'object' ? remote.submissions : {};
+        const subs = {};
+        for (const [pid, rawSub] of Object.entries(rawSubs)) {
+          if (rawSub && typeof rawSub === 'object' && rawSub.encrypted) {
+            if (!groupKey) continue;
+            try {
+              subs[pid] = await GroupCrypto.decryptJson(groupKey, rawSub.encrypted);
+            } catch {
+              subs[pid] = null;
+            }
+          } else {
+            subs[pid] = rawSub;
+          }
+        }
 
         if (remote.config && typeof remote.config === 'object') {
-          const cfg = remote.config;
+          let cfg = remote.config;
+          if (cfg.encrypted) {
+            if (!groupKey) {
+              return { ok: false, reason: 'Bu grup şifreli — tam davet linkiyle (#k=...) açmalısın.' };
+            }
+            try {
+              cfg = await GroupCrypto.decryptJson(groupKey, cfg.encrypted);
+            } catch {
+              cfg = null;
+            }
+            if (!cfg || typeof cfg !== 'object') {
+              return { ok: false, reason: 'Grup verisi çözülemedi — linkteki anahtar geçersiz.' };
+            }
+          }
+
           if (cfg.event && typeof cfg.event === 'object') {
             state.event = { ...state.event, ...cfg.event };
             changed = true;
@@ -965,7 +1239,19 @@
         });
 
         if (!drawIsLocalPreview && (remote.draw !== undefined || (remote.config && typeof remote.config === 'object'))) {
-          const nextDraw = remote.draw && remote.draw.payload ? remote.draw : null;
+          let resolvedDraw = remote.draw;
+          if (resolvedDraw && resolvedDraw.encrypted) {
+            if (groupKey) {
+              try {
+                resolvedDraw = await GroupCrypto.decryptJson(groupKey, resolvedDraw.encrypted);
+              } catch {
+                resolvedDraw = null;
+              }
+            } else {
+              resolvedDraw = null;
+            }
+          }
+          const nextDraw = resolvedDraw && resolvedDraw.payload ? resolvedDraw : null;
           if (JSON.stringify(state.draw) !== JSON.stringify(nextDraw)) {
             state.draw = nextDraw;
             changed = true;
@@ -1006,12 +1292,20 @@
           })),
           updatedAt: new Date().toISOString()
         };
-        const res = await fetchWithTimeout(
+        const groupKey = getGroupKey(targetGroupId);
+        let bodyObj = payload;
+        if (groupKey) {
+          const enc = await GroupCrypto.encryptJson(groupKey, payload);
+          if (enc) {
+            bodyObj = { v: 2, encrypted: enc, updatedAt: payload.updatedAt };
+          }
+        }
+        const res = await authedFetch(
           `${base}/${groupPath(targetGroupId)}/config.json`,
           {
             method: 'PUT',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(payload)
+            body: JSON.stringify(bodyObj)
           },
           9000
         );
@@ -1027,7 +1321,7 @@
       const base = getBaseUrl();
       if (!base) return { ok: false, reason: 'disabled' };
       try {
-        const res = await fetchWithTimeout(`${base}/${groupPath(targetGroupId)}.json`, { method: 'DELETE' }, 7000);
+        const res = await authedFetch(`${base}/${groupPath(targetGroupId)}.json`, { method: 'DELETE' }, 7000);
         if (!res.ok) return { ok: false, reason: `HTTP ${res.status}` };
         return { ok: true };
       } catch (err) {
@@ -1043,12 +1337,20 @@
           ideas: [0, 1, 2].map((i) => String(ideas[i] || '').trim()),
           submittedAt: new Date().toISOString()
         };
-        const res = await fetchWithTimeout(
+        const groupKey = getGroupKey(activeGroupId);
+        let bodyObj = payload;
+        if (groupKey) {
+          const enc = await GroupCrypto.encryptJson(groupKey, payload);
+          if (enc) {
+            bodyObj = { v: 2, encrypted: enc, submittedAt: payload.submittedAt };
+          }
+        }
+        const res = await authedFetch(
           `${base}/${groupPath()}/submissions/${encodeURIComponent(participantId)}.json`,
           {
             method: 'PUT',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(payload)
+            body: JSON.stringify(bodyObj)
           }
         );
         if (!res.ok) return { ok: false, reason: `HTTP ${res.status}` };
@@ -1063,7 +1365,7 @@
       const base = getBaseUrl();
       if (!base) return { ok: false, reason: 'disabled' };
       try {
-        const res = await fetchWithTimeout(
+        const res = await authedFetch(
           `${base}/${groupPath()}/submissions/${encodeURIComponent(participantId)}.json`,
           { method: 'DELETE' }
         );
@@ -1077,12 +1379,20 @@
       const base = getBaseUrl();
       if (!base) return { ok: false, reason: 'disabled' };
       try {
-        const res = await fetchWithTimeout(
+        const groupKey = getGroupKey(activeGroupId);
+        let bodyObj = drawObj || null;
+        if (drawObj && groupKey) {
+          const enc = await GroupCrypto.encryptJson(groupKey, drawObj);
+          if (enc) {
+            bodyObj = { v: 2, encrypted: enc, drawnAt: drawObj.drawnAt || new Date().toISOString() };
+          }
+        }
+        const res = await authedFetch(
           `${base}/${groupPath()}/draw.json`,
           {
             method: 'PUT',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(drawObj || null)
+            body: JSON.stringify(bodyObj)
           }
         );
         if (!res.ok) return { ok: false, reason: `HTTP ${res.status}` };
@@ -2475,6 +2785,9 @@
     if (sharedSyncUrl && !state.settings.syncUrl) {
       state.settings.syncUrl = sharedSyncUrl;
     }
+    if (remoteData?.settings?.firebaseApiKey && !state.settings.firebaseApiKey) {
+      state.settings.firebaseApiKey = String(remoteData.settings.firebaseApiKey).trim();
+    }
 
     if (CloudSync.isEnabled()) {
       const res = await CloudSync.pull(targetGroupId);
@@ -2510,6 +2823,7 @@
     s.event = { ...s.event, ...(raw.event || {}) };
     s.settings = { ...s.settings, ...(raw.settings || {}) };
     s.settings.syncUrl = sanitizeSyncUrl(s.settings.syncUrl);
+    s.settings.firebaseApiKey = String(s.settings.firebaseApiKey || DEFAULT_FIREBASE_API_KEY).trim();
     s.settings.theme = s.settings.theme === 'gece' ? 'gece' : 'orman';
     s.settings.mode = s.settings.mode === 'classic' ? 'classic' : 'pool';
     s.participants = Array.isArray(raw.participants)
@@ -3905,10 +4219,14 @@
     $('joinGroupForm').addEventListener('submit', async (e) => {
       e.preventDefault();
       const rawCode = $('joinGroupCodeInput').value;
-      const cleanId = sanitizeGroupId(rawCode);
+      const parsedInvite = extractInviteParams(rawCode);
+      const cleanId = parsedInvite.groupId;
       if (!cleanId) {
         showToast('Geçerli bir grup kodu veya davet linki gir.', 'error');
         return;
+      }
+      if (parsedInvite.key) {
+        setGroupKey(cleanId, parsedInvite.key);
       }
       $('joinGroupSubmitBtn').disabled = true;
       const ok = await switchToGroup(cleanId, { fromJoinModal: true });
@@ -4088,6 +4406,7 @@
       const btn = $('renameGroupCodeBtn');
       btn.disabled = true;
 
+      moveGroupKey(oldId, newId);
       delete groupRegistry.groups[oldId];
       activeGroupId = newId;
       groupRegistry.activeGroupId = newId;
@@ -4138,6 +4457,10 @@
       }
       $('newGroupNameInput').value = '';
       if ($('newGroupAdminsInput')) $('newGroupAdminsInput').value = '';
+      const freshKey = GroupCrypto.generateKeyString();
+      if (freshKey) {
+        setGroupKey(newId, freshKey);
+      }
       await switchToGroup(newId, { roleHint: 'admin', createIfMissing: true });
       markGroupInSetupSession(newId);
       state.event.title = nameVal;

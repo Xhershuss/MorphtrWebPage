@@ -11,7 +11,8 @@
     "threshold": 0.52,
     "theme": "orman",
     "mode": "pool",
-    "syncUrl": "https://yilbasi-524d9-default-rtdb.europe-west1.firebasedatabase.app/"
+    "syncUrl": "https://yilbasi-524d9-default-rtdb.europe-west1.firebasedatabase.app/",
+    "firebaseApiKey": "AIzaSyAiWpIS_qUGq7TX-YMWPFkSdZT7Aw4e2Ns"
   },
   "participants": [],
   "exclusions": [],
